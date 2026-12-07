@@ -502,6 +502,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 07/12/2026: Chọn cách làm VS Code + Codex + Google Colab Extension (GPU T4); dữ liệu trên Drive; file này dùng làm `AGENTS.md`.
 - 07/12/2026: Nhóm chọn đồng bộ code qua GitHub công khai (public). Colab clone repo mà không cần token. Tuyệt đối không commit token, khóa hay dữ liệu.
 - 07/12/2026: Bước 0.4 dùng runtime Python 3.13, PyTorch 2.11+cu130, Tesla T4. Thử PaddleOCR GPU trong 10 phút. Nếu cần, thử RapidOCR với ONNX Runtime trên CPU. Ghi thiết bị thực tế vào bảng độ trễ ở mục 8.5.
+- 07/12/2026: Ở bước 0.4, người làm chính ghi nhận ô cài đặt ghim NumPy 1.26.4 trong khi runtime import được 2.1.3. Notebook đã bổ sung kiểm kê metadata và xác minh phiên bản bằng tiến trình Python mới. Ô cài đặt dùng lại thư viện tương thích và giữ PyTorch, CUDA, NumPy hiện có. Chờ kết quả bốn phép thử trên Colab để chốt phiên bản.
 - …
 
 ### 13.3. Kết quả val/test (điền khi có)

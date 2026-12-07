@@ -1,1 +1,3 @@
-# Bo sung cac phien ban thu vien da kiem tra tren Colab o buoc 0.4.
+# Chờ kết quả thực tế từ Colab. Ô 7 của notebooks/00_check_libs.ipynb
+# xuất requirements.txt lên Drive sau khi cả bốn phép thử đạt.
+# Dùng bản đã xuất để cập nhật tệp này, kể cả ghi chú cài riêng nếu có.

@@ -164,7 +164,7 @@ subprocess.run(['nvidia-smi'])             # kiểm tra có GPU T4
   - `opencv-python`, `numpy`, `pandas`, `Pillow`
   - `ultralytics` (YOLOv8)
   - `vietocr` (cấu hình `vgg_transformer`, trọng số công bố sẵn)
-  - `paddleocr` + `paddlepaddle-gpu` (lang `vi`/latin) — nếu khó cài thì dùng `rapidocr_onnxruntime` (PP-OCRv5). **Chọn một và giữ nguyên**, ghi vào mục 13.
+  - `paddleocr` + `paddlepaddle-gpu` (PP-OCRv5, tiếng Việt). Trên Python 3.13, nếu bản GPU không chạy được, thử gói kế nhiệm `rapidocr` + `onnxruntime` (PP-OCRv5 Latin, CPU) vì `rapidocr_onnxruntime` yêu cầu Python < 3.13. **Chọn một và giữ nguyên**, ghi phiên bản, lý do và thiết bị vào mục 13.
   - `transformers`, `sentencepiece`, `torch` (Donut, checkpoint `naver-clova-ix/donut-base`)
   - `rapidfuzz` hoặc `editdistance` (CER), `scikit-learn` (tùy chọn)
 - Thời gian đo độ trễ: **cùng một loại GPU**, batch 1, làm nóng 10 ảnh trước khi đo.
@@ -480,8 +480,8 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 |---|---|---|---|
 | 0.1 Môi trường và GitHub | Chưa xác nhận | | |
 | 0.2 Khung repo | Đã tạo | 07/12/2026 | Có cấu trúc thư mục, `.gitignore`, cấu hình Drive và `requirements.txt` tạm. |
-| 0.3 Kết nối Colab và Drive | Đã tạo notebook, chờ chạy trên Colab | 07/12/2026 | Đồng bộ từ GitHub công khai. Cần xác nhận GPU T4, gắn Drive và đọc lại nhật ký qua VS Code. |
-| 0.4 Kiểm tra thư viện | Chưa làm | | Phiên bản thư viện: |
+| 0.3 Kết nối Colab và Drive | Đã xác nhận T4 và gắn Drive | 07/12/2026 | Người làm chính xác nhận gắn Drive qua VS Code. Runtime dùng Python 3.13, PyTorch 2.11+cu130, Tesla T4. |
+| 0.4 Kiểm tra thư viện | Đã tạo notebook, chờ chạy trên Colab | 07/12/2026 | `notebooks/00_check_libs.ipynb` xuất phiên bản đã kiểm tra ra Drive. Cần ghi lại kết quả và thiết bị của phương pháp A sau khi chạy. |
 | 1.2 Kiểm kê D1–D4 | Chưa làm | | |
 | 1.3 Chia tập | Chưa làm | | số ảnh thực tế train/val/test: |
 | 1.4 Tiền xử lý | Chưa làm | | tỷ lệ nắn thành công: |
@@ -501,6 +501,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 06/12/2026: Giảng viên chốt kiến trúc Hình 1 (mục 2). Chấm trước chuẩn hóa nghiệp vụ.
 - 07/12/2026: Chọn cách làm VS Code + Codex + Google Colab Extension (GPU T4); dữ liệu trên Drive; file này dùng làm `AGENTS.md`.
 - 07/12/2026: Nhóm chọn đồng bộ code qua GitHub công khai (public). Colab clone repo mà không cần token. Tuyệt đối không commit token, khóa hay dữ liệu.
+- 07/12/2026: Bước 0.4 dùng runtime Python 3.13, PyTorch 2.11+cu130, Tesla T4. Thử PaddleOCR GPU trong 10 phút. Nếu cần, thử RapidOCR với ONNX Runtime trên CPU. Ghi thiết bị thực tế vào bảng độ trễ ở mục 8.5.
 - …
 
 ### 13.3. Kết quả val/test (điền khi có)
@@ -520,7 +521,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 |---|---|
 | Donut chưa học tiếng Việt, kết quả thấp | Bắt đầu 12/12; kiểm tra `<unk>`, thêm token; kết quả thấp vẫn báo cáo và phân tích |
 | Colab ngắt / hết GPU | Lưu checkpoint mỗi epoch lên Drive; script có `--resume`; huấn luyện chiều/tối giờ VN (tránh 0h–9h); dự phòng Kaggle hoặc Colab trình duyệt |
-| PaddleOCR khó cài trên Colab | Dùng `rapidocr_onnxruntime` (PP-OCRv5), ghi rõ |
+| PaddleOCR khó cài trên Colab | Dùng `rapidocr` + `onnxruntime` (PP-OCRv5 Latin, CPU) trên Python 3.13, ghi rõ thiết bị |
 | Nắn phối cảnh làm hỏng ảnh | Điều kiện an toàn ở 1.4; nếu tỷ lệ hỏng cao → chỉ sửa chiều EXIF, ghi rõ |
 | Nhãn MC-OCR lỗi | Sửa trước 10/12 (1.7); sau đó sửa thì chấm lại cả 3 phương pháp |
 | Trễ tiến độ | Cắt theo thứ tự: khớp mềm → E3 điều kiện ảnh → demo đẹp. **Không cắt** A/B/C, bộ chấm, bảng so sánh |

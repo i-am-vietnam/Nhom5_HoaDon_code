@@ -1,0 +1,541 @@
+# KẾ HOẠCH THỰC HIỆN ĐỒ ÁN — NHÓM 5
+## Nhận diện, trích xuất thông tin hóa đơn tiếng Việt phục vụ tự động hóa quản lý thu chi
+
+> **File này là "bản giao việc" (handoff) của dự án**, đồng thời là file **`AGENTS.md`** đặt ở thư mục gốc của repo để Codex tự đọc.
+> - Làm việc với **Codex trong VS Code**: file nằm sẵn ở gốc repo → chỉ cần nói *"Làm bước X.Y theo AGENTS.md."*
+> - Làm việc với **chat AI thường**: đính kèm file và nói *"Đọc kỹ toàn bộ file kế hoạch. Tôi đang ở bước X.Y. Hãy làm tiếp bước đó."*
+> - Sau mỗi buổi làm, **cập nhật mục 13 (Nhật ký tiến độ)** rồi commit, để lần sau AI biết đã xong gì.
+
+---
+
+## 0. HƯỚNG DẪN CHO AI / AGENT ĐỌC FILE NÀY
+
+1. Đọc hết file trước khi làm. Kiến trúc ở **mục 2 đã được giảng viên chốt, KHÔNG được thay đổi** (không đổi mô hình, không thêm/bớt bước, không đổi thứ tự).
+2. **Cách làm việc (mục 4):** người làm chính dùng **VS Code + Codex** trên máy cá nhân; code chạy trên **Colab runtime (GPU T4)** qua *Google Colab Extension for VS Code*. Repo code nằm trên máy (có Git); **dữ liệu, checkpoint, kết quả nằm trên Google Drive** (`/content/drive/MyDrive/Nhom5_HoaDon/`) vì runtime Colab là máy ảo từ xa, không thấy file trên máy cá nhân.
+3. **Phân loại việc theo thời gian chạy:**
+   - Việc **ngắn (< 15 phút)** — kiểm kê dữ liệu, bộ chấm, suy luận trên val, sửa lỗi: agent được chạy trực tiếp, đọc lỗi và tự sửa.
+   - Việc **dài** — huấn luyện YOLOv8, Donut, suy luận toàn bộ test: agent **chỉ viết script** (có lưu checkpoint mỗi epoch lên Drive, chạy tiếp được khi bị ngắt — `resume`), **người làm chính tự bấm chạy**. Không để agent giữ một ô chạy nhiều giờ.
+4. Mọi đầu ra của các phương pháp phải đúng **định dạng chung ở mục 6** để bộ chấm dùng được.
+5. **Không bao giờ** dùng tập test để chọn tham số, sửa luật hay chọn checkpoint. Test chỉ chạy **một lần** sau khi khóa cấu hình (bước 6.1). Agent **không tự chạy** bước 6.2 khi người làm chính chưa xác nhận đã khóa `v1.0`.
+6. Viết code thành file `.py` nhỏ trong `src/` theo mục 5, có hàm `main()` và `argparse`; đường dẫn gốc Drive lấy từ `src/config.py`. Notebook chỉ gọi các file này (`!python src/xxx.py ...` hoặc `%run`). Ghi phiên bản thư viện vào `requirements.txt`.
+7. Code được viết trên máy nhưng chạy trên Colab → **trước khi chạy trên runtime phải đồng bộ `src/` lên runtime** (xem 4.3). Không giả định runtime có sẵn file trên máy cá nhân.
+8. Nếu một chi tiết dữ liệu chưa chắc (ví dụ định dạng cột của MC-OCR), **kiểm tra bằng code trước** rồi mới viết tiếp, và ghi kết quả vào mục 13.
+9. Mỗi bước xong: chạy thử trên vài ảnh, báo kết quả, đề xuất nội dung cập nhật mục 13, rồi `git commit` với thông điệp `buoc X.Y: ...`. Không xóa hay ghi đè dữ liệu trên Drive khi chưa hỏi.
+10. Trả lời bằng **tiếng Việt**, thuật ngữ tiếng Anh để trong ngoặc; giải thích ngắn gọn từng lệnh cần người làm chính tự chạy. Người làm chính đọc tiếng Anh chậm.
+
+---
+
+## 1. BỐI CẢNH ĐỀ TÀI
+
+| Mục | Nội dung |
+|---|---|
+| Tên đề tài | Nghiên cứu và xây dựng hệ thống nhận diện, trích xuất thông tin hóa đơn tiếng Việt phục vụ tự động hóa quản lý thu chi |
+| Loại | Đồ án môn học (cao học CNTT), môn Thị giác máy tính |
+| Giảng viên | TS. Phùng Thế Bảo |
+| Nhóm 5 | Võ Minh Thành (1001260024), Huỳnh Ngô Phúc Hậu (1001260007), Võ Thị Bích Ly (1001260013), Dương Ngọc Hương Trà (1001260027) |
+| Hạn hoàn thành | **31/12/2026** (bắt đầu 07/12/2026) |
+| Dữ liệu | MC-OCR 2021, link nhóm: https://drive.google.com/file/d/1LDUktQgnWdq-tAYOdlWRCuB21qeqBrji/view |
+| Đầu ra | 4 trường: `SELLER`, `ADDRESS`, `TIMESTAMP`, `TOTAL_COST` → JSON/CSV |
+
+### 1.1. Yêu cầu của giảng viên (bắt buộc tuân theo)
+- Chỉ dùng **một** mô hình khoanh vùng: **YOLOv8**. Không so sánh YOLOv5/v8/v11, không Faster R-CNN.
+- Khoanh vùng + phân loại trường + cắt vùng là **một mô-đun** (YOLOv8).
+- Phải giải thích rõ **kiến trúc nền của VietOCR** (CNN VGG19-bn + Transformer encoder–decoder) và **Regex là gì** (biểu thức chính quy, không phải mô hình học máy).
+- Phải có **baseline** (PP-OCR + luật) và **mô hình tiên tiến đối chứng** (Donut).
+- Đánh giá **tự động bằng chương trình**, không chấm bằng mắt. Khoanh vùng: IoU, mAP. Trích xuất: CER, Precision, Recall, F1, Exact Match, độ trễ.
+- **Không bắt buộc tính mới thuật toán.** Mục tiêu là xây dựng, thực nghiệm, so sánh, chọn phương pháp phù hợp. Không tuyên bố "SOTA" hay "cải tiến".
+- Thu gọn phạm vi để kịp cuối tháng.
+
+### 1.2. Ngoài phạm vi (KHÔNG làm)
+Cải tiến kiến trúc YOLO, attention module, knowledge distillation, quantization, app Android, so sánh nhiều cấu hình VietOCR (chỉ làm nếu dư thời gian), đọc bảng hàng hóa, chữ viết tay.
+
+---
+
+## 2. KIẾN TRÚC ĐÃ CHỐT (Hình 1 — giảng viên duyệt)
+
+```
+Ảnh hóa đơn tiếng Việt (cùng tập kiểm thử cho 3 phương pháp)
+        │
+Tiền xử lý ảnh — OpenCV: hiệu chỉnh chiều ảnh và phối cảnh
+        │
+ ┌──────────────────────┬───────────────────────────┬──────────────────────────────┐
+ │ A. Baseline          │ B. Phương pháp chính      │ C. Mô hình đối chứng         │
+ │ PP-OCR: phát hiện +  │ YOLOv8 đã tinh chỉnh:     │ Donut đã tinh chỉnh:         │
+ │ nhận dạng dòng chữ   │ khoanh vùng, phân loại    │ Swin Transformer mã hóa ảnh, │
+ │        ↓             │ 4 trường, cắt vùng        │ mBART giải mã chuỗi          │
+ │ Gán trường: từ khóa, │        ↓                  │        ↓                     │
+ │ vị trí, Regex        │ VietOCR: nhận dạng dòng   │ Phân tích chuỗi có cấu trúc  │
+ │        ↓             │ (CNN VGG19 + Transformer) │ → tách 4 trường              │
+ │ Ghép dòng cùng trường│        ↓                  │        ↓                     │
+ │                      │ Ghép dòng cùng trường     │ Ghép đoạn cùng trường nếu có │
+ └──────────────────────┴───────────────────────────┴──────────────────────────────┘
+        │
+Kết quả trích xuất 4 trường TRƯỚC chuẩn hóa
+        │
+ĐÁNH GIÁ TỰ ĐỘNG trên tập kiểm thử
+  - Khoanh vùng (chỉ B): IoU, mAP
+  - Trích xuất (A, B, C): CER, Precision, Recall, F1, Exact Match
+  - Độ trễ; đối chiếu nhãn chuẩn. Chấm giá trị TRƯỚC chuẩn hóa nghiệp vụ.
+        │
+Chuẩn hóa giá trị và thống nhất đầu ra: văn bản, ngày giao dịch, số tiền
+        │
+Kết quả trích xuất: SELLER, ADDRESS, TIMESTAMP, TOTAL_COST → JSON / CSV
+(Các mô hình và tham số được cố định trước khi kiểm thử.)
+```
+
+### 2.1. Các quy tắc quan trọng rút ra từ kiến trúc
+- **R1 — Chấm trước chuẩn hóa nghiệp vụ:** bộ chấm so chuỗi thô của từng trường với nhãn chuẩn. Chỉ làm sạch văn bản tối thiểu (mục 8.1), **không** đổi ngày sang ISO, **không** đổi tiền sang số nguyên trước khi chấm.
+- **R2 — Chuẩn hóa nghiệp vụ là bước sau cùng**, chỉ để tạo JSON/CSV dùng cho thu chi. Có thể báo cáo thêm tỷ lệ chuẩn hóa thành công, nhưng không đưa vào bảng so sánh chính.
+- **R3 — Cùng đầu vào:** cả A, B, C nhận cùng ảnh đã qua tiền xử lý, cùng danh sách ảnh test.
+- **R4 — Cố định trước khi kiểm thử:** checkpoint, ngưỡng, luật, tham số được khóa (tag `v1.0`) trước khi chạy test.
+- **R5 — Ghép dòng:** A và B luôn ghép các dòng cùng trường; C chỉ ghép nếu Donut sinh nhiều đoạn cho một trường.
+- **R6 — Donut không có hộp bao** → không tính IoU/mAP cho Donut. So sánh A/B/C chỉ bằng CER, P, R, F1, EM, độ trễ.
+
+---
+
+## 3. DỮ LIỆU
+
+### 3.1. MC-OCR 2021 (cần kiểm tra lại bằng code ở bước 1.2)
+- Tập huấn luyện công khai khoảng **1.155 ảnh** có nhãn. Nhãn test riêng của cuộc thi **không công bố** → nhóm tự chia.
+- File nhãn dự kiến dạng CSV (ví dụ `mcocr_train_df.csv`), các cột thường gặp: `img_id`, `anno_polygons`, `anno_texts`, `anno_labels`, `anno_num`, `anno_image_quality`.
+  - `anno_texts` và `anno_labels`: nhiều giá trị nối bằng `|||`, thứ tự tương ứng nhau.
+  - `anno_polygons`: danh sách đối tượng có `category_id`, `segmentation` (đa giác), `bbox`.
+  - Mã lớp thường là 15 = SELLER, 16 = ADDRESS, 17 = TIMESTAMP, 18 = TOTAL_COST.
+  - Có thể gặp nhãn `TIMESTAMPS` → đổi thành `TIMESTAMP`.
+- **Việc cần kiểm tra (ghi kết quả vào mục 13):**
+  - D1: tên file, tên cột, số ảnh thực tế, ảnh hỏng/thiếu nhãn.
+  - D2: thứ tự polygon/texts/labels có khớp nhau không.
+  - D3: nhãn TOTAL_COST có gồm cả dòng từ khóa ("Tổng tiền") lẫn dòng số tiền không; TIMESTAMP có kèm giờ không. **Định dạng này quyết định cách ghép trường của A, B, C.**
+  - D4: ảnh có cần xoay theo EXIF không.
+
+### 3.2. Chia tập (bước 1.3)
+| Tập | Số ảnh (dự kiến) | Dùng để |
+|---|---|---|
+| train | ~922 (80%) | Huấn luyện YOLOv8, Donut; viết luật cho A |
+| val | ~115 (10%) | Chọn checkpoint, ngưỡng, chỉnh luật |
+| test | ~116 (10%) | Chấm cuối, chỉ chạy 1 lần |
+
+- Seed cố định `42`; ghi danh sách ra `splits/train.txt`, `val.txt`, `test.txt`.
+- Ảnh trùng (cùng hóa đơn chụp lại) phải nằm chung một tập (kiểm tra bằng hash ảnh và trùng nội dung SELLER + TIMESTAMP + TOTAL_COST).
+- Phân tầng (stratify) theo `anno_image_quality` nếu có.
+
+### 3.3. Nhãn chuẩn của một trường (ground truth)
+- Lấy tất cả dòng có cùng nhãn, **sắp theo tọa độ** (y tâm hộp tăng dần; cùng hàng thì x tăng dần), nối bằng **một dấu cách**.
+- Nếu trường không có dòng nào → giá trị `null` (trường vắng mặt).
+
+---
+
+## 4. MÔI TRƯỜNG VÀ CÁCH LÀM VIỆC (VS Code + Codex + Google Colab)
+
+### 4.1. Công cụ
+| Công cụ | Vai trò |
+|---|---|
+| VS Code (máy cá nhân) | Soạn code, quản lý repo bằng Git |
+| Codex (extension trong VS Code) | AI agent viết code, chạy lệnh ngắn, đọc lỗi, sửa lỗi; tự đọc `AGENTS.md` |
+| Google Colab Extension for VS Code (của Google) | Chọn kernel **Colab → New Colab Server → GPU T4** cho notebook `.ipynb` trong VS Code |
+| Google Drive | Lưu dữ liệu, checkpoint, dự đoán, kết quả (`MyDrive/Nhom5_HoaDon/`) |
+| Colab trên trình duyệt | Dự phòng; dùng cho huấn luyện dài nếu VS Code hay bị ngắt |
+| Colab MCP Server | **Tùy chọn**, chỉ dùng nếu muốn agent điều khiển notebook đang mở trên trình duyệt; không bắt buộc |
+
+### 4.2. Quy tắc dùng GPU miễn phí
+- GPU Colab miễn phí có thể không được cấp vào giờ cao điểm của Mỹ (khoảng **0h–9h sáng giờ Việt Nam**). → **Huấn luyện vào chiều/tối sớm giờ Việt Nam.**
+- Runtime miễn phí bị ngắt khi để không lâu hoặc chạy quá lâu → script huấn luyện **bắt buộc** lưu checkpoint mỗi epoch lên Drive và có tùy chọn `--resume`.
+- Khi huấn luyện: cắm sạc, tắt chế độ ngủ của máy, không đóng VS Code.
+- Dự phòng GPU: Kaggle Notebooks (GPU miễn phí theo hạn mức tuần).
+
+### 4.3. Đồng bộ code lên runtime (chọn 1 cách, ghi vào mục 13)
+- **Cách 1 (khuyên dùng): GitHub repo riêng tư.** Trên máy: `git push`. Ô đầu notebook: `git clone`/`git pull` repo vào `/content/Nhom5_HoaDon_code` (dùng token đọc của GitHub, không ghi token vào file trong repo).
+- **Cách 2: Drive for Desktop.** Đặt repo trong thư mục Google Drive đồng bộ trên máy → runtime thấy code ở `/content/drive/MyDrive/...` sau khi mount (có độ trễ đồng bộ vài giây đến vài phút).
+- Bước 0.3 phải thử: `from google.colab import drive; drive.mount('/content/drive')` chạy được qua VS Code hay không. Nếu không, mount bằng một notebook mở trên trình duyệt cho cùng runtime, hoặc dùng Colab trình duyệt cho các bước cần Drive.
+
+### 4.4. Ô khởi động chuẩn (đầu mọi notebook)
+```python
+from google.colab import drive; drive.mount('/content/drive')
+DRIVE = '/content/drive/MyDrive/Nhom5_HoaDon'
+CODE  = '/content/Nhom5_HoaDon_code'      # repo đã clone/pull
+import sys, subprocess; sys.path.insert(0, CODE)
+subprocess.run(['nvidia-smi'])             # kiểm tra có GPU T4
+# !pip install -q -r {CODE}/requirements.txt
+```
+
+### 4.5. Thư viện
+- Python 3.10+ (theo runtime Colab).
+- Thư viện chính (ghi phiên bản thực tế vào `requirements.txt`):
+  - `opencv-python`, `numpy`, `pandas`, `Pillow`
+  - `ultralytics` (YOLOv8)
+  - `vietocr` (cấu hình `vgg_transformer`, trọng số công bố sẵn)
+  - `paddleocr` + `paddlepaddle-gpu` (lang `vi`/latin) — nếu khó cài thì dùng `rapidocr_onnxruntime` (PP-OCRv5). **Chọn một và giữ nguyên**, ghi vào mục 13.
+  - `transformers`, `sentencepiece`, `torch` (Donut, checkpoint `naver-clova-ix/donut-base`)
+  - `rapidfuzz` hoặc `editdistance` (CER), `scikit-learn` (tùy chọn)
+- Thời gian đo độ trễ: **cùng một loại GPU**, batch 1, làm nóng 10 ảnh trước khi đo.
+
+---
+
+## 5. CẤU TRÚC THƯ MỤC
+
+### 5.1. Repo code trên máy (Git) — `Nhom5_HoaDon_code/`
+```
+Nhom5_HoaDon_code/
+├── AGENTS.md                 # chính là file kế hoạch này
+├── requirements.txt
+├── .gitignore                # bỏ qua data/, models/, *.pt, ảnh, token, .env
+├── src/
+│   ├── config.py             # DRIVE_ROOT = '/content/drive/MyDrive/Nhom5_HoaDon', SEED = 42, tên 4 trường
+│   ├── prepare_data.py       # đọc CSV, kiểm kê, tạo gt/*.jsonl, chia tập
+│   ├── preprocess.py         # tiền xử lý OpenCV + lưu ma trận
+│   ├── text_utils.py         # làm sạch văn bản, ghép dòng (dùng chung A/B/C)
+│   ├── method_a_ppocr.py     # Baseline A
+│   ├── rules_a.py            # luật gán trường của A (từ khóa, vị trí, Regex)
+│   ├── yolo_convert.py       # polygon → nhãn YOLO
+│   ├── yolo_train.py         # huấn luyện YOLOv8 (có --resume)
+│   ├── method_b_yolo_vietocr.py
+│   ├── donut_prepare.py      # tạo chuỗi đích cho Donut
+│   ├── donut_train.py        # huấn luyện Donut (có --resume)
+│   ├── method_c_donut.py
+│   ├── evaluate.py           # BỘ CHẤM (mục 8)
+│   ├── eval_detection.py     # IoU, mAP cho B
+│   ├── export_sheets.py      # xuất file Excel cho người hỗ trợ
+│   └── normalize_business.py # chuẩn hóa nghiệp vụ → JSON/CSV (sau chấm)
+├── tests/
+│   └── test_evaluate.py      # E0
+└── notebooks/                # 00_setup, 01_data, 02_A, 03_B, 04_C, 05_eval (.ipynb, mỏng)
+```
+**Không commit dữ liệu, ảnh, checkpoint hay token lên Git.**
+
+### 5.2. Dữ liệu và kết quả trên Google Drive — `MyDrive/Nhom5_HoaDon/`
+```
+MyDrive/Nhom5_HoaDon/
+├── data/
+│   ├── raw/                  # dữ liệu MC-OCR giải nén nguyên gốc
+│   ├── images_pre/           # ảnh đã tiền xử lý (cùng tên file)
+│   ├── transforms/           # ma trận biến đổi từng ảnh (.json)
+│   ├── splits/               # train.txt, val.txt, test.txt
+│   ├── gt/                   # gt_train.jsonl, gt_val.jsonl, gt_test.jsonl
+│   ├── yolo/                 # images/{train,val}, labels/{train,val}, data.yaml
+│   └── donut/                # metadata_{train,val}.jsonl
+├── cache/                    # ppocr_{split}.jsonl, vietocr_gtcrops_{split}.jsonl
+├── models/                   # yolo/best.pt, donut/best/
+├── preds/                    # {A,B,C}_{val,test}.jsonl
+├── results/                  # bảng kết quả .csv, hình
+├── exports/                  # JSON/CSV cuối cùng sau chuẩn hóa
+├── sheets/                   # file Excel/Sheets trao đổi với người hỗ trợ
+└── logs/run_log.md           # nhật ký từng lần chạy
+```
+
+---
+
+## 6. ĐỊNH DẠNG DỮ LIỆU CHUNG (HỢP ĐỒNG GIỮA CÁC MÔ-ĐUN)
+
+### 6.1. Nhãn chuẩn — `data/gt/gt_{split}.jsonl` (mỗi dòng một ảnh)
+```json
+{"image_id": "mcocr_public_145013aaprl.jpg",
+ "fields": {"SELLER": "...", "ADDRESS": "...", "TIMESTAMP": "...", "TOTAL_COST": "..."},
+ "boxes": [{"label": "SELLER", "bbox": [x1, y1, x2, y2], "text": "...", "polygon": [[x,y], ...]}],
+ "quality": 0.73}
+```
+`bbox` tính trên **ảnh đã tiền xử lý** (đã nhân ma trận biến đổi).
+
+### 6.2. Dự đoán — `preds/{method}_{split}.jsonl`
+```json
+{"image_id": "...", "method": "B",
+ "fields": {"SELLER": "...", "ADDRESS": null, "TIMESTAMP": "...", "TOTAL_COST": "..."},
+ "boxes": [{"label": "TOTAL_COST", "bbox": [..], "conf": 0.91, "text": "..."}],
+ "latency_ms": 412.5, "error": null}
+```
+- `fields` là giá trị **thô trước chuẩn hóa nghiệp vụ**.
+- `boxes`: A ghi hộp của các dòng đã gán trường; B ghi hộp YOLO; C để `[]`.
+- Ảnh lỗi: `fields` toàn `null`, `error` ghi lý do. **Không được bỏ ảnh khỏi file.**
+
+### 6.3. Đầu ra nghiệp vụ — `exports/{method}_test.json` và `.csv`
+```json
+{"image_id": "...", "seller": "...", "address": "...",
+ "date": "2020-07-20", "time": "19:39", "total_cost_vnd": 180000,
+ "raw": {"SELLER": "...", "ADDRESS": "...", "TIMESTAMP": "...", "TOTAL_COST": "..."},
+ "flags": ["date_ambiguous"]}
+```
+CSV: UTF-8 có BOM (để Excel đọc đúng tiếng Việt).
+
+---
+
+## 7. QUY TRÌNH THỰC HIỆN TỪNG GIAI ĐOẠN
+
+Ký hiệu người làm: **[C]** = người làm chính (code), **[H1]**, **[H2]** = người hỗ trợ (xem mục 10).
+
+### Giai đoạn 0 — Chuẩn bị môi trường (07–08/12)
+- 0.1 [C] Cài VS Code, extension **Codex**, extension **Google Colab** (của Google, kèm extension Jupyter), Git. Tạo GitHub repo **riêng tư** `Nhom5_HoaDon_code`.
+- 0.2 [C] Tạo repo theo mục 5.1 (thư mục rỗng + `.gitignore` + `src/config.py`), đặt file này vào gốc với tên **`AGENTS.md`**, commit đầu tiên.
+- 0.3 [C] Tạo thư mục Drive theo mục 5.2. Tạo `notebooks/00_setup.ipynb` với ô khởi động (mục 4.4), chọn kernel **Colab → New Colab Server → T4 GPU**. Kiểm tra: `nvidia-smi` thấy T4; `drive.mount` chạy được; clone/pull repo lên runtime được (mục 4.3). Ghi cách đồng bộ đã chọn vào mục 13.
+- 0.4 [C] Cài thư viện, chạy thử trên runtime: VietOCR đọc 1 ảnh dòng, YOLOv8 suy luận 1 ảnh, PP-OCR đọc 1 ảnh, tải `donut-base`. Ghi phiên bản vào `requirements.txt` và mục 13.
+- 0.5 [H1, H2] Đọc mục 1, 2, 10 của file này; nhận việc; tạo Google Sheets theo mẫu mục 10.3; H2 tạo khung báo cáo Word.
+- **Xong khi:** từ VS Code chạy được một ô trên GPU T4 đọc được file trên Drive; 4 thư viện chạy được; Codex đọc được `AGENTS.md`.
+
+### Giai đoạn 1 — Dữ liệu (08–10/12)
+- 1.1 [C] Tải và giải nén dữ liệu vào `data/raw/`.
+- 1.2 [C] `prepare_data.py --inspect`: kiểm tra D1–D4 (mục 3.1), in thống kê số ảnh, số dòng mỗi trường, ảnh lỗi, 5 ví dụ nhãn mỗi trường. Ghi kết luận vào mục 13.
+- 1.3 [C] Chia tập (mục 3.2), xuất `splits/*.txt`.
+- 1.4 [C] `preprocess.py`: sửa chiều EXIF; tìm mép giấy (Canny + contour + approxPolyDP 4 đỉnh, diện tích ≥ 30% ảnh) → nắn phối cảnh; nếu thất bại giữ ảnh gốc (ma trận đơn vị). Lưu ảnh và ma trận. Ghi tỷ lệ ảnh nắn thành công.
+- 1.5 [C] Tạo `gt_{split}.jsonl` (bbox đã biến đổi theo ma trận, giá trị trường ghép theo mục 3.3).
+- 1.6 [C] Xuất sheet kiểm tra nhãn cho val + test (cột: image_id, link ảnh, 4 trường GT) → `sheets/kiem_tra_nhan.xlsx`.
+- 1.7 [H1] Kiểm tra nhãn val + test (mục 10.1), đánh dấu lỗi. [C] sửa lỗi rõ ràng, ghi phiên bản nhãn `gt_v1`. **Sau mốc này không sửa nhãn test nữa** (nếu buộc phải sửa thì chấm lại cả A, B, C).
+- 1.8 [H1] Gắn nhãn điều kiện ảnh cho 116 ảnh test (mục 10.1).
+- **Xong khi:** có `gt_*.jsonl`, splits, ảnh đã tiền xử lý, báo cáo kiểm kê.
+
+### Giai đoạn 2 — Bộ chấm tự động (09–10/12) — làm TRƯỚC các phương pháp
+- 2.1 [C] `evaluate.py` theo đúng định nghĩa mục 8: đọc GT + pred → bảng tổng, bảng từng trường, file chi tiết từng ảnh (`results/{method}_{split}_detail.csv`).
+- 2.2 [C] `eval_detection.py`: IoU, Precision/Recall@0.5, mAP@0.5, mAP@0.5:0.95 cho B (dùng công cụ val của ultralytics cho mAP; tự tính IoU trung bình trên cặp ghép).
+- 2.3 [C] **E0 — kiểm thử bộ chấm**: `tests/test_evaluate.py` với ca biết trước kết quả: dự đoán đúng hết (CER=0, F1=1); sai 1 ký tự "250.000"/"230.000" (CER=1/7, EM=0); trường bỏ trống; trường thừa; ảnh lỗi.
+- **Xong khi:** E0 qua hết; chạy được trên một file dự đoán giả.
+
+### Giai đoạn 3 — Phương pháp A: PP-OCR + luật (10–13/12)
+- 3.1 [C] Chạy PP-OCR trên ảnh đã tiền xử lý của train/val → lưu cache dòng chữ (text, box, score) ra `cache/ppocr_{split}.jsonl` để chỉnh luật không phải chạy lại OCR.
+- 3.2 [C] `rules_a.py` — luật viết dựa trên **train**:
+  - TIMESTAMP: dòng khớp Regex ngày `\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}` hoặc từ khóa `ngày|thời gian|time`.
+  - TOTAL_COST: dòng có từ khóa `tổng (tiền|cộng|thanh toán)|thanh toán|total|cộng` và số tiền `\d{1,3}([.,]\d{3})+`; loại `tiền (khách|thừa|thối|mặt)|giảm giá|chiết khấu`; ưu tiên dòng ở nửa dưới. Lấy dòng theo đúng định dạng nhãn (kết luận D3).
+  - ADDRESS: dòng ở phần đầu có `đ/c|địa chỉ|đc|số|đường|phường|p\.|quận|q\.|tp|tỉnh|huyện`.
+  - SELLER: 1–2 dòng đầu không phải địa chỉ/điện thoại/mã số thuế, ưu tiên chữ in hoa.
+  - Ghép dòng cùng trường bằng hàm chung `text_utils.join_lines()`.
+- 3.3 [C] Chạy val → chấm → chỉnh luật (tối đa 3–4 vòng) → khóa `rules_a.py`.
+- **Xong khi:** có `preds/A_val.jsonl` và bảng chấm val.
+
+### Giai đoạn 4 — Phương pháp B: YOLOv8 + VietOCR (11–16/12)
+- 4.1 [C] `yolo_convert.py`: bbox GT → nhãn YOLO (`class cx cy w h` chuẩn hóa 0–1). Lớp: 0 SELLER, 1 ADDRESS, 2 TIMESTAMP, 3 TOTAL_COST. Vẽ 10 ảnh kiểm tra trực quan.
+- 4.2 [C] Agent viết `yolo_train.py` (lưu `project` trên Drive, có `--resume`); **người làm chính tự chạy** vào chiều/tối (mục 4.2). Huấn luyện `yolov8s.pt`: `epochs=100, patience=20, imgsz=960` (thử 640 nếu thiếu bộ nhớ; chọn trên val), `batch=-1`, `seed=42`. Tắt lật ngang (`fliplr=0`) vì chữ không đối xứng. Chọn `best.pt` theo mAP@0.5:0.95 val.
+- 4.3 [C] `method_b_yolo_vietocr.py`: suy luận YOLO (ngưỡng `conf` chọn trên val, mặc định 0.25; NMS mặc định) → cắt vùng (nới lề 2–4 px, trong biên ảnh) → VietOCR `vgg_transformer` đọc từng vùng (batch theo ảnh) → ghép dòng cùng lớp (mục 3.3) → ghi pred.
+- 4.4 [C] Chọn trên val: `conf`, độ nới lề. Khóa.
+- 4.5 [C] Chuẩn bị E2: chạy VietOCR trên vùng **nhãn chuẩn** của val/test (để tách lỗi đọc chữ và lỗi khoanh vùng).
+- **Xong khi:** `models/yolo/best.pt`, `preds/B_val.jsonl`, chỉ số IoU/mAP val.
+
+### Giai đoạn 5 — Phương pháp C: Donut (12–18/12) — BẮT ĐẦU SỚM, dễ trễ nhất
+- 5.1 [C] `donut_prepare.py`: mỗi ảnh → chuỗi đích JSON 4 trường (giá trị thô như GT), trường vắng để chuỗi rỗng. Định dạng kiểu Donut:
+  `<s_seller>...</s_seller><s_address>...</s_address><s_timestamp>...</s_timestamp><s_total_cost>...</s_total_cost>`
+- 5.2 [C] **Kiểm tra tokenizer** với tiếng Việt: tỷ lệ token `<unk>` trên toàn bộ chuỗi đích train. Nếu > 1% → thêm ký tự/từ thiếu vào tokenizer (`add_tokens`) và `resize_token_embeddings`. Ghi kết quả vào mục 13.
+- 5.3 [C] Agent viết `donut_train.py` (có `--resume`, ghi log loss ra Drive); chạy thử 20 ảnh × 1 epoch để kiểm tra trước; **người làm chính tự chạy** bản đầy đủ, chia nhiều phiên nếu bị ngắt. Huấn luyện `naver-clova-ix/donut-base`: ảnh đầu vào khởi đầu `[1280, 960]` (giảm `[960, 720]` nếu hết bộ nhớ), `lr=3e-5`, tối đa 30 epoch, batch 1–2 + gradient accumulation 4–8, fp16, `max_length` đủ dài cho chuỗi dài nhất train. Lưu checkpoint mỗi epoch lên Drive (Colab có thể ngắt).
+- 5.4 [C] Đánh giá val mỗi 2–3 epoch bằng **cùng bộ chấm**; chọn checkpoint theo macro F1 val (hòa thì xét CER).
+- 5.5 [C] `method_c_donut.py`: suy luận greedy decoding, parse chuỗi → 4 trường (`token2json`); chuỗi sai cấu trúc → trường thiếu là `null`, ghi `error="parse_fail"` nếu không parse được gì.
+- **Nếu Donut kém:** vẫn báo cáo đầy đủ, phân tích nguyên nhân (không được pretrain tiếng Việt, ít dữ liệu, ảnh dài). Không thay bằng số liệu bài báo.
+- **Xong khi:** `models/donut/best/`, `preds/C_val.jsonl`.
+
+### Giai đoạn 6 — Khóa cấu hình và chạy test (19–21/12)
+- 6.1 [C] **Khóa `v1.0`**: ghi vào `logs/run_log.md` checkpoint, ngưỡng, phiên bản luật, phiên bản thư viện, loại GPU. Sao lưu `src/` thành `src_v1.0.zip`.
+- 6.2 [C] (Chỉ sau khi người làm chính xác nhận đã khóa `v1.0`.) Chạy A, B, C trên **test** (1 lần) → `preds/{A,B,C}_test.jsonl`, đo độ trễ (mục 8.5).
+- 6.3 [C] Chấm → `results/bang_chinh.csv`, `results/bang_tung_truong.csv`, `results/bang_detection.csv`.
+- **Xong khi:** đủ 3 bảng kết quả.
+
+### Giai đoạn 7 — Chuẩn hóa nghiệp vụ và xuất JSON/CSV (21–22/12)
+- 7.1 [C] `normalize_business.py` (dùng Regex):
+  - Văn bản: NFC, gộp khoảng trắng, bỏ ký tự rác đầu/cuối.
+  - Ngày: tìm `dd/mm/yyyy`, `dd-mm-yy`...; kiểm tra hợp lệ; ra `YYYY-MM-DD`; năm 2 chữ số → 20yy; mơ hồ → `null` + cờ `date_ambiguous`.
+  - Giờ: `hh:mm(:ss)?` → `hh:mm`.
+  - Tiền: lấy số tiền cuối cùng trong chuỗi TOTAL_COST, bỏ dấu `.`/`,` phân cách nghìn, bỏ `đ|vnd|VNĐ` → số nguyên; không chắc → `null` + cờ.
+- 7.2 [C] Xuất `exports/{method}_test.json` và `.csv` (mục 6.3). Báo cáo phụ: tỷ lệ chuẩn hóa thành công từng trường.
+
+### Giai đoạn 8 — Phân tích (22–24/12)
+- 8.1 [C] **E2**: so CER của VietOCR trên vùng nhãn chuẩn và trên vùng YOLO dự đoán → bảng chẩn đoán.
+- 8.2 [C] **E3**: tách kết quả test theo điều kiện ảnh (nhãn do H1 gắn ở 1.8) → CER/F1/EM từng nhóm.
+- 8.3 [C] Xuất `sheets/phan_tich_loi.xlsx`: các trường sai của A, B, C (image_id, link ảnh, trường, GT, dự đoán, CER).
+- 8.4 [H1] Phân loại lỗi trong sheet (mục 10.1). [C] tổng hợp tần suất lỗi thành bảng + chọn 4–6 ví dụ minh họa.
+- 8.5 [H2] Làm hình minh họa: ảnh hóa đơn có hộp YOLO, ví dụ đúng/sai, biểu đồ cột so sánh A/B/C (từ file CSV kết quả, có thể dùng Excel).
+
+### Giai đoạn 9 — Báo cáo và thuyết trình (24–31/12)
+- 9.1 Báo cáo theo dàn ý mục 11; phân người viết ở mục 10.
+- 9.2 [H2] Slide (15–20 trang), [C] chuẩn bị demo: chạy phương pháp được chọn trên vài ảnh → xuất JSON/CSV.
+- 9.3 Cả nhóm đọc chéo, đối chiếu mọi số liệu trong báo cáo với file `results/*.csv`.
+- 9.4 Nộp **trước 31/12**.
+
+---
+
+## 8. ĐỊNH NGHĨA CHỈ SỐ (BỘ CHẤM PHẢI LÀM ĐÚNG NHƯ SAU)
+
+### 8.1. Làm sạch văn bản trước khi chấm (chung cho GT và dự đoán)
+`clean(s)`: `None` giữ `None`; chuẩn Unicode **NFC**; thay mọi khoảng trắng liên tiếp bằng 1 dấu cách; `strip()`. Chuỗi rỗng → `None`.
+**Không** đổi chữ hoa/thường, **không** bỏ dấu câu, **không** đổi ngày/tiền (theo R1).
+
+### 8.2. CER
+- CER(trường) = khoảng cách Levenshtein(pred, gt) / len(gt).
+- Pred `None`, GT có giá trị → toàn bộ là lỗi xóa (= len(gt)).
+- **CER tổng** = Σ khoảng cách / Σ len(gt) trên mọi (ảnh, trường) có GT. Pred có giá trị khi GT `None` → cộng len(pred) vào tử số (lỗi chèn). Báo cáo cả CER tổng và CER từng trường.
+
+### 8.3. Exact Match, Precision, Recall, F1 (theo từng trường, rồi trung bình)
+Đơn vị: cặp (ảnh, trường). "Khớp" = `clean(pred) == clean(gt)`.
+
+| GT | Pred | Đếm |
+|---|---|---|
+| có | khớp | TP |
+| có | sai | FP + FN |
+| có | None | FN |
+| None | có | FP |
+| None | None | không đếm |
+
+- Precision = TP/(TP+FP); Recall = TP/(TP+FN); F1 = 2TP/(2TP+FP+FN).
+- Báo cáo F1 từng trường, **macro F1** (trung bình 4 trường), **micro F1** (cộng dồn TP/FP/FN).
+- **Exact Match (trường)** = số trường khớp / số trường có GT.
+- **Receipt Accuracy** = tỷ lệ ảnh đúng cả 4 trường (trên ảnh có đủ GT).
+- (Phụ) Khớp mềm: coi là đúng nếu CER trường ≤ 0,1 — chỉ báo cáo bổ sung cho SELLER/ADDRESS.
+
+### 8.4. Khoanh vùng (chỉ B)
+- IoU = diện tích giao / diện tích hợp. Ghép một-một cùng lớp theo IoU lớn nhất (thuật toán tham lam theo độ tin cậy); khớp khi IoU ≥ 0,5.
+- Báo cáo: IoU trung bình trên cặp khớp (kèm Recall), Precision/Recall@0.5, mAP@0.5, mAP@0.5:0.95 (chuẩn COCO, dùng ultralytics val), theo từng lớp.
+
+### 8.5. Độ trễ
+Batch 1, cùng GPU, làm nóng 10 ảnh; tính từ đọc ảnh đã tiền xử lý → có `fields` thô (gồm OCR, cắt vùng, ghép dòng, parse). Dùng `torch.cuda.synchronize()` trước/sau. Báo cáo trung bình và trung vị (ms/ảnh). Thời gian tiền xử lý đo riêng.
+
+---
+
+## 9. LỊCH TỔNG THỂ
+
+| Ngày | Người làm chính [C] | Hỗ trợ [H1] | Hỗ trợ [H2] |
+|---|---|---|---|
+| 07–08/12 | GĐ0: VS Code + Codex + Colab, repo, Drive | Nhận việc, tạo Sheets | Nhận việc, tạo khung báo cáo Word |
+| 08–10/12 | GĐ1: kiểm kê, chia tập, tiền xử lý, GT | — | Viết Ch.2: OCR, YOLOv8 |
+| 09–10/12 | Xuất sheet kiểm tra nhãn | Kiểm tra nhãn val+test (1.7) | Viết Ch.2: VietOCR, PP-OCR |
+| 10–11/12 | GĐ2: bộ chấm + E0 | Gắn nhãn điều kiện ảnh test (1.8) | Viết Ch.2: Donut, Regex |
+| 10–13/12 | GĐ3: A trên val | — | Viết Ch.2: chỉ số đánh giá; TLTK |
+| 11–16/12 | GĐ4: B (train YOLO, VietOCR) | Trông máy khi train (nếu cần) | Viết Ch.1 |
+| 12–18/12 | GĐ5: Donut (song song GĐ4) | — | Viết Ch.3 phần dữ liệu (số liệu do C cung cấp) |
+| 19/12 | **Khóa v1.0** | — | — |
+| 20–21/12 | GĐ6: chạy test, chấm | — | Vẽ lại Hình 1, sơ đồ cho báo cáo |
+| 21–22/12 | GĐ7: chuẩn hóa, xuất JSON/CSV | — | — |
+| 22–24/12 | GĐ8: E2, E3, xuất sheet lỗi | Phân loại lỗi (8.4) | Biểu đồ, hình minh họa (8.5) |
+| 24–28/12 | Viết Ch.3 phương pháp, Ch.4 kết quả, Ch.5 | Soát số liệu báo cáo với CSV | Ghép báo cáo, định dạng, mục lục |
+| 28–30/12 | Demo, sửa báo cáo | Đọc chéo chính tả | Slide thuyết trình |
+| 31/12 | **Nộp** | | |
+
+**Mốc kiểm tra:** 08/12 (môi trường chạy được), 11/12 (dữ liệu + bộ chấm xong), 16/12 (A, B có kết quả val), 19/12 (Donut có val + khóa), 21/12 (có bảng test), 28/12 (bản báo cáo đầy đủ).
+
+---
+
+## 10. PHÂN VIỆC CHO 2 NGƯỜI HỖ TRỢ (KHÔNG CẦN BIẾT CODE)
+
+Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / ảnh**, không chạm vào code. Người làm chính xuất file cho họ và nhận lại file đã điền.
+
+### 10.1. [H1] — Dữ liệu và kiểm tra chất lượng
+| Việc | Khi nào | Cách làm | Nộp lại |
+|---|---|---|---|
+| Kiểm tra nhãn val + test (~231 ảnh) | 09/12 | Mở sheet `kiem_tra_nhan`, xem ảnh, so 4 trường với ảnh. Cột `loi_nhan`: `OK` / `SAI_CHU` / `THIEU_DONG` / `SAI_TRUONG` / `ANH_HONG`; cột `ghi_chu`: giá trị đúng | Sheet đã điền |
+| Gắn nhãn điều kiện ảnh test (116 ảnh) | 10/12 | Cột `dieu_kien` chọn 1: `RO` / `MO_NGHIENG` / `LOA_BONG` / `PHAI_MUC` / `NHAU_GAP`; nếu nhiều thì chọn cái nặng nhất | Sheet đã điền |
+| Trông máy khi huấn luyện | 11–18/12 (khi được nhờ) | Nếu dùng máy của nhóm/Colab trình duyệt: giữ máy không ngủ, tab mở; báo ngay khi bị ngắt | — |
+| Phân loại lỗi | 22–24/12 | Sheet `phan_tich_loi`: xem ảnh + GT + dự đoán, cột `loai_loi` chọn: `BO_SOT_VUNG` / `SAI_LOP` / `CAT_MAT_CHU` / `DOC_SAI_KY_TU` / `GHEP_SAI_DONG` / `CHON_SAI_TONG_TIEN` / `SAI_NGAY` / `DONUT_SINH_SAI` / `KHAC` | Sheet đã điền |
+| Soát số liệu báo cáo | 25–27/12 | Đối chiếu từng con số trong báo cáo với file `results/*.csv` | Danh sách chỗ lệch |
+| Đọc chéo chính tả | 28–29/12 | Đọc toàn bộ báo cáo, đánh dấu (Comment) lỗi | File có comment |
+
+### 10.2. [H2] — Lý thuyết, báo cáo và trình bày
+| Việc | Khi nào | Nội dung | Nộp lại |
+|---|---|---|---|
+| Khung báo cáo Word | 07/12 | Trang bìa, mục lục tự động, heading theo dàn ý mục 11, định dạng (Times New Roman 13, giãn dòng 1.3) | File Word khung |
+| Chương 2 — Cơ sở lý thuyết | 07–13/12 | Viết từng mục ở 11.2; mỗi mô hình: mục đích, kiến trúc, đầu vào/đầu ra, vai trò trong đề tài; có hình | Ch.2 (≈8–12 trang) |
+| Tài liệu tham khảo | 13/12 | Danh sách chuẩn IEEE (mục 12) + kiểm tra lại tác giả, năm trên Google Scholar | Danh mục TLTK |
+| Chương 1 — Giới thiệu | 14–16/12 | Đặt vấn đề, mục tiêu, phạm vi, bố cục báo cáo | Ch.1 (≈3–4 trang) |
+| Phần dữ liệu Ch.3 | 17–18/12 | Mô tả MC-OCR, chia tập, 4 trường (số liệu do C gửi) | Mục 3.1 |
+| Hình vẽ | 20–24/12 | Vẽ lại Hình 1 cho đẹp (draw.io/PowerPoint), biểu đồ cột A/B/C từ CSV, ảnh minh họa đúng/sai | File hình |
+| Ghép và định dạng | 26–28/12 | Ghép các chương, đánh số hình/bảng, cập nhật mục lục | Báo cáo hoàn chỉnh |
+| Slide | 28–30/12 | 15–20 slide theo mục 11.3 | File slide |
+
+**Lưu ý khi viết lý thuyết (H2 được dùng AI hỗ trợ):** dán mục 2 và mục 11 của file này cho AI, yêu cầu viết bằng tiếng Việt, có trích dẫn nguồn [số]. **Kiểm tra lại mọi con số và tên tác giả**; không viết rằng đề tài "cải tiến" hay "SOTA".
+
+### 10.3. Mẫu Google Sheets
+- `kiem_tra_nhan`: image_id | link_anh | split | SELLER | ADDRESS | TIMESTAMP | TOTAL_COST | loi_nhan | ghi_chu
+- `dieu_kien_anh`: image_id | link_anh | dieu_kien | ghi_chu
+- `phan_tich_loi`: image_id | link_anh | phuong_phap | truong | gt | du_doan | cer | loai_loi | ghi_chu
+(Dùng Data validation để cột phân loại là danh sách chọn, tránh gõ sai.)
+
+---
+
+## 11. DÀN Ý BÁO CÁO VÀ SLIDE
+
+### 11.1. Báo cáo (≈35–50 trang)
+- **Chương 1. Giới thiệu** [H2]: đặt vấn đề; mục tiêu ứng dụng và mục tiêu nghiên cứu; phạm vi; câu hỏi nghiên cứu; bố cục.
+- **Chương 2. Cơ sở lý thuyết và công trình liên quan** [H2, C duyệt]: (xem 11.2)
+- **Chương 3. Dữ liệu và phương pháp** [C, H2 phần 3.1]: 3.1 Dữ liệu MC-OCR, chia tập, nhãn; 3.2 Kiến trúc tổng thể (Hình 1, giải thích từng khối); 3.3 Tiền xử lý; 3.4 Phương pháp A; 3.5 Phương pháp B; 3.6 Phương pháp C; 3.7 Ghép dòng; 3.8 Chuẩn hóa nghiệp vụ và xuất JSON/CSV; 3.9 Giao thức đánh giá (mục 8).
+- **Chương 4. Thực nghiệm và đánh giá** [C]: môi trường, cấu hình; 4.1 Khoanh vùng của YOLOv8 (IoU, mAP); 4.2 So sánh A/B/C (bảng chính, bảng từng trường, độ trễ); 4.3 Chẩn đoán E2; 4.4 Theo điều kiện ảnh E3; 4.5 Phân tích lỗi; 4.6 Lựa chọn phương pháp phù hợp và lý do.
+- **Chương 5. Kết luận và hướng phát triển** [C]: kết quả đạt được, hạn chế (test nội bộ 116 ảnh, không so trực tiếp được với bảng xếp hạng MC-OCR, Donut chưa pretrain tiếng Việt...), hướng phát triển (tăng cường dữ liệu suy thoái giấy in nhiệt, ứng dụng di động...).
+- Tài liệu tham khảo; Phụ lục (cấu hình, ví dụ JSON, phân công).
+
+### 11.2. Nội dung Chương 2
+2.1 Bài toán OCR và trích xuất thông tin hóa đơn (KIE); 2.2 Biểu thức chính quy (Regex) — định nghĩa, ví dụ, vì sao không phải mô hình học máy; 2.3 PP-OCR (phát hiện DBNet + nhận dạng); 2.4 YOLOv8 (backbone, neck, head; bounding box, lớp, độ tin cậy); 2.5 VietOCR (VGG19-bn → chuỗi đặc trưng → Transformer encoder–decoder; cấu hình vgg_transformer và vgg_seq2seq); 2.6 Donut (OCR-free; Swin Transformer encoder; decoder dựa trên mBART; sinh chuỗi có cấu trúc); 2.7 Chỉ số đánh giá: IoU, mAP, CER, Precision, Recall, F1, Exact Match; 2.8 Công trình liên quan: cuộc thi MC-OCR 2021; bài GTSD 2022 (U2-Net + CRAFT + TransformerOCR + GNN, CER 25% trên private test — chỉ tham khảo, khác tập test).
+
+### 11.3. Slide (15–20 trang)
+Đặt vấn đề → mục tiêu → dữ liệu → kiến trúc (Hình 1) → A/B/C (mỗi cái 1 slide) → VietOCR & Regex (thầy hỏi) → cách đánh giá → kết quả khoanh vùng → bảng so sánh → phân tích lỗi + ví dụ → chọn phương pháp → demo JSON/CSV → kết luận.
+
+---
+
+## 12. TÀI LIỆU THAM KHẢO (cần kiểm tra lại tác giả/năm)
+1. Y. Du et al., "PP-OCR: A Practical Ultra Lightweight OCR System," arXiv:2009.09941, 2020.
+2. G. Jocher, A. Chaurasia, J. Qiu, "Ultralytics YOLOv8," 2023. github.com/ultralytics/ultralytics
+3. Q. Pham, "VietOCR," github.com/pbcquoc/vietocr
+4. G. Kim et al., "OCR-free Document Understanding Transformer," ECCV 2022.
+5. X.-S. Vu et al., "MC-OCR Challenge: Mobile-Captured Image Document Recognition for Vietnamese Receipts," RIVF 2021, DOI 10.1109/RIVF51545.2021.9642077.
+6. "Key Information Extraction from Mobile-Captured Vietnamese Receipt Images using Graph Neural Networks Approach," GTSD 2022, DOI 10.1109/GTSD54989.2022.9989111.
+7. A. Vaswani et al., "Attention Is All You Need," NeurIPS 2017.
+8. K. Simonyan, A. Zisserman, "Very Deep Convolutional Networks for Large-Scale Image Recognition," ICLR 2015.
+9. Z. Liu et al., "Swin Transformer," ICCV 2021.
+10. Y. Liu et al., "Multilingual Denoising Pre-training for Neural Machine Translation (mBART)," TACL 2020.
+11. M. Liao et al., "Real-time Scene Text Detection with Differentiable Binarization (DBNet)," AAAI 2020.
+
+---
+
+## 13. NHẬT KÝ TIẾN ĐỘ (CẬP NHẬT SAU MỖI BUỔI LÀM)
+
+### 13.1. Trạng thái
+| Bước | Trạng thái | Ngày | Ghi chú / kết quả |
+|---|---|---|---|
+| 0.1 Môi trường và GitHub | Chưa xác nhận | | |
+| 0.2 Khung repo | Đã tạo | 07/12/2026 | Có cấu trúc thư mục, `.gitignore`, cấu hình Drive và `requirements.txt` tạm. |
+| 0.3 Kết nối Colab và Drive | Chưa làm | | Cách đồng bộ code và kết quả `drive.mount` qua VS Code: |
+| 0.4 Kiểm tra thư viện | Chưa làm | | Phiên bản thư viện: |
+| 1.2 Kiểm kê D1–D4 | Chưa làm | | |
+| 1.3 Chia tập | Chưa làm | | số ảnh thực tế train/val/test: |
+| 1.4 Tiền xử lý | Chưa làm | | tỷ lệ nắn thành công: |
+| 1.5 GT jsonl | Chưa làm | | |
+| 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Chưa làm | | |
+| 2.1–2.3 Bộ chấm + E0 | Chưa làm | | |
+| 3 Phương pháp A (val) | Chưa làm | | OCR dùng: PaddleOCR / RapidOCR |
+| 4 Phương pháp B (val) | Chưa làm | | imgsz, conf đã chọn: |
+| 5 Phương pháp C (val) | Chưa làm | | tỷ lệ <unk>: ; input size: |
+| 6.1 Khóa v1.0 | Chưa làm | | |
+| 6.2–6.3 Chạy test | Chưa làm | | |
+| 7 Chuẩn hóa, xuất JSON/CSV | Chưa làm | | |
+| 8 Phân tích E2/E3/lỗi | Chưa làm | | |
+| 9 Báo cáo, slide | Chưa làm | | |
+
+### 13.2. Quyết định và phát hiện quan trọng (ghi nối tiếp)
+- 06/12/2026: Giảng viên chốt kiến trúc Hình 1 (mục 2). Chấm trước chuẩn hóa nghiệp vụ.
+- 07/12/2026: Chọn cách làm VS Code + Codex + Google Colab Extension (GPU T4); dữ liệu trên Drive; file này dùng làm `AGENTS.md`.
+- …
+
+### 13.3. Kết quả val/test (điền khi có)
+| Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
+|---|---|---|---|---|---|---|
+| A. PP-OCR + luật | val | | | | | |
+| B. YOLOv8 + VietOCR | val | | | | | |
+| C. Donut | val | | | | | |
+| A | test | | | | | |
+| B | test | | | | | |
+| C | test | | | | | |
+
+---
+
+## 14. RỦI RO VÀ CÁCH XỬ LÝ
+| Rủi ro | Xử lý |
+|---|---|
+| Donut chưa học tiếng Việt, kết quả thấp | Bắt đầu 12/12; kiểm tra `<unk>`, thêm token; kết quả thấp vẫn báo cáo và phân tích |
+| Colab ngắt / hết GPU | Lưu checkpoint mỗi epoch lên Drive; script có `--resume`; huấn luyện chiều/tối giờ VN (tránh 0h–9h); dự phòng Kaggle hoặc Colab trình duyệt |
+| PaddleOCR khó cài trên Colab | Dùng `rapidocr_onnxruntime` (PP-OCRv5), ghi rõ |
+| Nắn phối cảnh làm hỏng ảnh | Điều kiện an toàn ở 1.4; nếu tỷ lệ hỏng cao → chỉ sửa chiều EXIF, ghi rõ |
+| Nhãn MC-OCR lỗi | Sửa trước 10/12 (1.7); sau đó sửa thì chấm lại cả 3 phương pháp |
+| Trễ tiến độ | Cắt theo thứ tự: khớp mềm → E3 điều kiện ảnh → demo đẹp. **Không cắt** A/B/C, bộ chấm, bảng so sánh |
+
+---
+
+## 15. CÂU LỆNH MẪU
+
+### 15.1. Với Codex trong VS Code (file này là `AGENTS.md` ở gốc repo)
+- **Bắt đầu:** "Đọc AGENTS.md. Làm bước 0.3: tạo `notebooks/00_setup.ipynb` với ô khởi động mục 4.4 và `src/config.py`. Giải thích từng bước tôi cần tự bấm."
+- **Một bước code:** "Làm bước 1.2 theo AGENTS.md. Dữ liệu đã giải nén ở `DRIVE_ROOT/data/raw/`. Viết `src/prepare_data.py --inspect`, chạy trên runtime Colab, báo kết quả D1–D4 và đề xuất cập nhật mục 13."
+- **Huấn luyện:** "Làm bước 4.2: viết `src/yolo_train.py` có `--resume`, lưu kết quả lên Drive. Chạy thử 1 epoch trên 20 ảnh để kiểm tra, rồi đưa tôi lệnh chạy bản đầy đủ. Không tự chạy bản đầy đủ."
+- **Gặp lỗi:** "Bước 4.3 báo lỗi: (dán lỗi). Sửa, không đổi kiến trúc, không động vào tập test."
+- **Cuối buổi:** "Cập nhật mục 13 trong AGENTS.md theo những gì đã làm hôm nay và commit."
+
+### 15.2. Với chat AI thường (đính kèm file này)
+- **Viết báo cáo:** "Theo file kế hoạch, viết mục 2.5 VietOCR của Chương 2 (khoảng 1,5 trang), tiếng Việt, trích dẫn theo danh mục mục 12."
+- **Hỏi lý thuyết:** "Theo file kế hoạch, giải thích mAP@0.5:0.95 dễ hiểu để tôi trình bày với thầy."
+- **Người hỗ trợ (H2):** dán mục 1, 2, 11 rồi yêu cầu viết từng mục Chương 2.

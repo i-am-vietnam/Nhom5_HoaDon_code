@@ -143,8 +143,8 @@ Kết quả trích xuất: SELLER, ADDRESS, TIMESTAMP, TOTAL_COST → JSON / CSV
 - Khi huấn luyện: cắm sạc, tắt chế độ ngủ của máy, không đóng VS Code.
 - Dự phòng GPU: Kaggle Notebooks (GPU miễn phí theo hạn mức tuần).
 
-### 4.3. Đồng bộ code lên runtime (chọn 1 cách, ghi vào mục 13)
-- **Cách 1 (khuyên dùng): GitHub repo riêng tư.** Trên máy: `git push`. Ô đầu notebook: `git clone`/`git pull` repo vào `/content/Nhom5_HoaDon_code` (dùng token đọc của GitHub, không ghi token vào file trong repo).
+### 4.3. Đồng bộ code lên runtime
+- **Cách 1 (đã chọn): GitHub công khai (public).** Trên máy, dùng `git push`. Trên Colab, dùng `git clone` từ `https://github.com/i-am-vietnam/Nhom5_HoaDon_code.git` vào `/content/Nhom5_HoaDon_code` nếu chưa có bản sao, hoặc dùng `git pull` để cập nhật. Clone không cần token. Tuyệt đối không commit token, khóa hay dữ liệu.
 - **Cách 2: Drive for Desktop.** Đặt repo trong thư mục Google Drive đồng bộ trên máy → runtime thấy code ở `/content/drive/MyDrive/...` sau khi mount (có độ trễ đồng bộ vài giây đến vài phút).
 - Bước 0.3 phải thử: `from google.colab import drive; drive.mount('/content/drive')` chạy được qua VS Code hay không. Nếu không, mount bằng một notebook mở trên trình duyệt cho cùng runtime, hoặc dùng Colab trình duyệt cho các bước cần Drive.
 
@@ -262,7 +262,7 @@ CSV: UTF-8 có BOM (để Excel đọc đúng tiếng Việt).
 Ký hiệu người làm: **[C]** = người làm chính (code), **[H1]**, **[H2]** = người hỗ trợ (xem mục 10).
 
 ### Giai đoạn 0 — Chuẩn bị môi trường (07–08/12)
-- 0.1 [C] Cài VS Code, extension **Codex**, extension **Google Colab** (của Google, kèm extension Jupyter), Git. Tạo GitHub repo **riêng tư** `Nhom5_HoaDon_code`.
+- 0.1 [C] Cài VS Code, extension **Codex**, extension **Google Colab** (của Google, kèm extension Jupyter), Git. Dùng GitHub repo **công khai (public)** `Nhom5_HoaDon_code`. Clone không cần token. Tuyệt đối không commit token, khóa hay dữ liệu.
 - 0.2 [C] Tạo repo theo mục 5.1 (thư mục rỗng + `.gitignore` + `src/config.py`), đặt file này vào gốc với tên **`AGENTS.md`**, commit đầu tiên.
 - 0.3 [C] Tạo thư mục Drive theo mục 5.2. Tạo `notebooks/00_setup.ipynb` với ô khởi động (mục 4.4), chọn kernel **Colab → New Colab Server → T4 GPU**. Kiểm tra: `nvidia-smi` thấy T4; `drive.mount` chạy được; clone/pull repo lên runtime được (mục 4.3). Ghi cách đồng bộ đã chọn vào mục 13.
 - 0.4 [C] Cài thư viện, chạy thử trên runtime: VietOCR đọc 1 ảnh dòng, YOLOv8 suy luận 1 ảnh, PP-OCR đọc 1 ảnh, tải `donut-base`. Ghi phiên bản vào `requirements.txt` và mục 13.
@@ -480,7 +480,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 |---|---|---|---|
 | 0.1 Môi trường và GitHub | Chưa xác nhận | | |
 | 0.2 Khung repo | Đã tạo | 07/12/2026 | Có cấu trúc thư mục, `.gitignore`, cấu hình Drive và `requirements.txt` tạm. |
-| 0.3 Kết nối Colab và Drive | Chưa làm | | Cách đồng bộ code và kết quả `drive.mount` qua VS Code: |
+| 0.3 Kết nối Colab và Drive | Đã tạo notebook, chờ chạy trên Colab | 07/12/2026 | Đồng bộ từ GitHub công khai. Cần xác nhận GPU T4, gắn Drive và đọc lại nhật ký qua VS Code. |
 | 0.4 Kiểm tra thư viện | Chưa làm | | Phiên bản thư viện: |
 | 1.2 Kiểm kê D1–D4 | Chưa làm | | |
 | 1.3 Chia tập | Chưa làm | | số ảnh thực tế train/val/test: |
@@ -500,6 +500,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 ### 13.2. Quyết định và phát hiện quan trọng (ghi nối tiếp)
 - 06/12/2026: Giảng viên chốt kiến trúc Hình 1 (mục 2). Chấm trước chuẩn hóa nghiệp vụ.
 - 07/12/2026: Chọn cách làm VS Code + Codex + Google Colab Extension (GPU T4); dữ liệu trên Drive; file này dùng làm `AGENTS.md`.
+- 07/12/2026: Nhóm chọn đồng bộ code qua GitHub công khai (public). Colab clone repo mà không cần token. Tuyệt đối không commit token, khóa hay dữ liệu.
 - …
 
 ### 13.3. Kết quả val/test (điền khi có)

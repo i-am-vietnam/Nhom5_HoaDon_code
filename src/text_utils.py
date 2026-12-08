@@ -18,17 +18,22 @@ def vertical_overlap(top_a, bottom_a, top_b, bottom_b):
 
 
 def quad_angle(quad):
-    """Đưa bốn đỉnh về thứ tự bắt đầu ở góc trên trái, rồi lấy góc cạnh trên."""
+    """Đo cạnh trên theo tọa độ, bất kể thứ tự đỉnh đầu vào."""
     if quad is None or len(quad) != 4:
         return None
     cx = sum(x for x, _ in quad) / 4
     cy = sum(y for _, y in quad) / 4
     clockwise = sorted(quad, key=lambda point: math.atan2(point[1] - cy, point[0] - cx))
-    start = min(range(4), key=lambda i: sum(clockwise[i]))
-    (x0, y0), (x1, y1) = clockwise[start], clockwise[(start + 1) % 4]
-    if (x0, y0) == (x1, y1):
+    edges = []
+    for (x0, y0), (x1, y1) in zip(clockwise, clockwise[1:] + clockwise[:1]):
+        dx, dy = x1 - x0, y1 - y0
+        if dx or dy:
+            edges.append((abs(dx) / math.hypot(dx, dy), (y0 + y1) / 2, math.atan2(dy, dx)))
+    if len(edges) != 4:
         return None
-    return math.atan2(y1 - y0, x1 - x0)
+    # Hai cạnh gần trục ngang nhất; cạnh trên có trung điểm y nhỏ hơn.
+    _, _, angle = min(sorted(edges, key=lambda edge: edge[0], reverse=True)[:2], key=lambda edge: edge[1])
+    return (angle + math.pi / 4) % (math.pi / 2) - math.pi / 4
 
 
 def order_lines(items, *, quad=None, image_center=None):
@@ -38,8 +43,8 @@ def order_lines(items, *, quad=None, image_center=None):
         quads = list(quad)
         if len(quads) != len(items):
             raise ValueError("Số quad phải bằng số dòng.")
-        angles = [angle for item, points in zip(items, quads, strict=True)
-                  if item["text"] and item["text"].strip() and (angle := quad_angle(points)) is not None]
+        angles = [slope for item, points in zip(items, quads, strict=True)
+                  if item["text"] and item["text"].strip() and (slope := quad_angle(points)) is not None]
         angle = median(angles) if angles else 0.0
     cx, cy = image_center or (0.0, 0.0)
     cos, sin = math.cos(angle), math.sin(angle)
@@ -59,8 +64,9 @@ def order_lines(items, *, quad=None, image_center=None):
             continue
         x = (x0 + x1) / 2 - cx
         y = (top + bottom) / 2 - cy
-        dy = cy - sin * x + cos * y - (top + bottom) / 2
-        dx = cx + cos * x + sin * y - (x0 + x1) / 2
+        # Ảnh có y hướng xuống. Nhân ma trận -angle để triệt độ dốc của cạnh trên.
+        dy = -sin * x + (cos - 1) * y
+        dx = (cos - 1) * x + sin * y
         positioned.append((x0 + dx, top + dy, bottom + dy, text))
 
     def mid(box):

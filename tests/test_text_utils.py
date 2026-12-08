@@ -1,8 +1,9 @@
 """Kiểm tra thứ tự đọc Q2 với hình học mô phỏng ba ví dụ leader duyệt."""
 
+import math
 import unittest
 
-from src.text_utils import join_lines, vertical_overlap
+from src.text_utils import join_lines, quad_angle, vertical_overlap
 
 
 class JoinLinesTest(unittest.TestCase):
@@ -50,3 +51,9 @@ class JoinLinesTest(unittest.TestCase):
         self.assertEqual(join_lines(items), "phải trái")
         self.assertEqual(join_lines(items, quad=quads, image_center=(50, 50)), "trái phải")
         self.assertEqual(join_lines(items, quad=[None, None]), "phải trái")
+
+    def test_quad_angle_uses_top_edge_and_normalizes(self):
+        box = [(0, 0), (40, 10), (38, 18), (-2, 8)]
+        self.assertAlmostEqual(quad_angle([box[2], box[0], box[3], box[1]]), math.atan2(10, 40))
+        upright = [(0, 0), (8, -2), (18, 38), (10, 40)]
+        self.assertAlmostEqual(quad_angle(upright), -math.atan2(10, 40))

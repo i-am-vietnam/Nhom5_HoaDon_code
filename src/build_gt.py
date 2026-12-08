@@ -10,7 +10,7 @@ import random
 from PIL import Image, ImageDraw
 
 from .config import DRIVE_ROOT, FIELDS, SEED
-from .prepare_data import fields_for, load_splits, train_records, write_new
+from .prepare_data import TOTAL_GROUPS, classify_total, fields_for, load_splits, train_records, write_new
 from .preprocess import transform_polygon
 
 COLORS = dict(zip(FIELDS, ("#e63946", "#2878fa", "#1aa866", "#b15eff"), strict=True))
@@ -31,31 +31,38 @@ def center(metadata):
 
 
 def compare(train, boxes, transforms):
-    differences = []
-    crgek = None
+    samples = []
+    named_examples = []
+    counts = Counter()
     for key in train:
+        lines = [box["text"] for box in boxes[key] if box["label"] == "TOTAL_COST"]
+        eligible = classify_total(lines) == TOTAL_GROUPS[0]
+        short_id = Path(key).stem[-5:]
+        field = "TIMESTAMP" if short_id == "crgek" else "TOTAL_COST"
+        named = short_id in {"aqosh", "crgek", "dnwxv"}
+        if not eligible and not named:
+            continue
         plain = fields_for(boxes[key])
         aligned = fields_for(boxes[key], deskew=True, image_center=center(transforms[key]))
-        changes = {field: (plain[field], aligned[field]) for field in FIELDS if plain[field] != aligned[field]}
-        if changes:
-            differences.append((key, changes))
-        if key.endswith("crgek.jpg"):
-            crgek = aligned["TIMESTAMP"]
-    fraction = len(differences) / len(train)
-    decision = fraction > 0.03
+        if eligible:
+            a, b = plain["TOTAL_COST"], aligned["TOTAL_COST"]
+            bad_a, bad_b = a[0].isdigit(), b[0].isdigit()
+            counts.update(a=int(bad_a), b=int(bad_b), total=1)
+            samples.append((bad_a == bad_b, a == b, key, a, b))
+        if named:
+            named_examples.append(f"- {key} {field}: (a)={plain[field]!r} | (b)={aligned[field]!r}")
+    gap = (counts['a'] - counts['b']) / counts['total'] if counts['total'] else 0.0
+    decision = counts['a'] > counts['b'] and 100 * (counts['a'] - counts['b']) >= counts['total']
     report = [
-        f"G6 sau tiền xử lý, tập train: {len(differences)}/{len(train)} ảnh khác chuỗi ({fraction:.2%}).",
+        f"D | Train: {counts['total']} ảnh TOTAL_COST có dòng từ khóa và dòng số riêng. "
+        f"Bắt đầu bằng số: (a)={counts['a']}, (b)={counts['b']}; chênh (a)-(b)={gap:.2%} số ảnh.",
         f"Chốt {'(b) với GT/A có quad, (a) với B' if decision else '(a) cho GT/A/B'}.",
-        f"crgek TIMESTAMP với (b): {crgek!r}",
-        "Ví dụ khác chuỗi (tối đa 5 ảnh):",
+        "Ví dụ TOTAL_COST, ưu tiên các ca đổi kết quả bắt đầu bằng số:",
     ]
-    for key, changes in differences[:5]:
-        report.append(f"- {key}")
-        report.extend(f"  {field}: (a)={plain!r} | (b)={aligned!r}"
-                      for field, (plain, aligned) in changes.items())
-    if not differences:
-        report.append("- Không có ví dụ khác chuỗi trong tập train.")
-    return decision, differences, report
+    report.extend(f"- {key}: (a)={plain!r} | (b)={aligned!r}"
+                  for _, _, key, plain, aligned in sorted(samples)[:5])
+    report.extend(["Ca leader yêu cầu kiểm tra lại trên train:", *named_examples])
+    return decision, counts, report
 
 
 def select_examples(train, transforms, seed=SEED):
@@ -114,18 +121,10 @@ def run(root):
         if not (data / "images_pre" / key).is_file():
             raise FileNotFoundError(f"Thiếu ảnh tiền xử lý: {key}")
         boxes[key] = transformed_boxes(records[key], transforms[key]["matrix"])
-    decision, differences, report = compare(splits["train"], boxes, transforms)
-    policy = {"source_split": "train", "different": len(differences), "total": len(splits["train"]),
+    decision, counts, report = compare(splits["train"], boxes, transforms)
+    policy = {"source_split": "train", "digit_first": dict(counts),
               "deskew_gt": decision, "deskew_a": decision, "deskew_b": False}
     write_new(root / "logs/join_policy.json", (json.dumps(policy, indent=2) + "\n").encode())
-    # Sau khi chốt từ train, thống kê toàn bộ chỉ để mô tả, không đổi quyết định.
-    remaining = [key for split in ("val", "test") for key in splits[split]]
-    all_different = len(differences) + sum(
-        fields_for(boxes[key]) != fields_for(boxes[key], deskew=True, image_center=center(transforms[key]))
-        for key in remaining
-    )
-    report.append(f"Toàn bộ sau chốt (chỉ mô tả): {all_different}/{len(records)} ảnh "
-                  f"({all_different / len(records):.2%}).")
     print("\n".join(report))
     write_new(root / "logs/join_compare_train.md", ("\n".join(report) + "\n").encode())
     for split, ids in splits.items():

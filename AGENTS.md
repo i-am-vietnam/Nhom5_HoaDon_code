@@ -181,7 +181,10 @@ DRIVE = '/content/drive/MyDrive/Nhom5_HoaDon'
 CODE  = '/content/Nhom5_HoaDon_code'      # repo đã clone/pull
 import sys, subprocess; sys.path.insert(0, CODE)
 subprocess.run(['nvidia-smi'])             # kiểm tra có GPU T4
-# !pip install -q -r {CODE}/requirements.txt
+# Trình cài đặt chạy lần lượt:
+# pip install -r requirements.txt
+# pip install --no-deps -r requirements-nodeps.txt
+subprocess.run([sys.executable, f'{CODE}/src/install_requirements.py'], check=True)
 ```
 
 ### 4.5. Thư viện
@@ -504,10 +507,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 ### 13.1. Trạng thái
 | Bước | Trạng thái | Ngày | Ghi chú / kết quả |
 |---|---|---|---|
-| 0.1 Môi trường và GitHub | Chưa xác nhận | | |
-| 0.2 Khung repo | Đã tạo | 07/12/2026 | Có cấu trúc thư mục, `.gitignore`, cấu hình Drive và `requirements.txt` tạm. |
-| 0.3 Kết nối Colab và Drive | Đã xác nhận T4 và gắn Drive | 07/12/2026 | Người làm chính xác nhận gắn Drive qua VS Code. Runtime dùng Python 3.13, PyTorch 2.11+cu130, Tesla T4. |
-| 0.4 Kiểm tra thư viện | RapidOCR, YOLOv8s và VietOCR đã đạt | 08/12/2026 | Chờ xác nhận Donut-base tải được bản safetensors trên Colab rồi xuất danh sách phiên bản đầy đủ. |
+| 0.1–0.4 Môi trường | Đã xong | 08/12/2026 | VS Code + Colab T4, Drive gắn được, đồng bộ GitHub công khai. Cả bốn phép thử đạt với Python 3.13.16, PyTorch 2.11.0+cu130, RapidOCR CPU, OpenCV headless, VietOCR cài riêng và Donut safetensors. Đã lưu phiên bản vào hai tệp requirements. |
 | 1.2 Kiểm kê D1–D4 | Chưa làm | | |
 | 1.3 Chia tập | Chưa làm | | số ảnh thực tế train/val/test: |
 | 1.4 Tiền xử lý | Chưa làm | | tỷ lệ nắn thành công: |
@@ -534,6 +534,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 08/12/2026: YOLOv8s và VietOCR cần thử lại. Runtime có nhiều gói cùng cung cấp `cv2`. Notebook đưa OpenCV về một bản headless và in chẩn đoán YOLO. VietOCR lấy trọng số từ GitHub Release chính thức v0.3.2 vì máy chủ vocr.vn báo lỗi chứng chỉ TLS.
 - 08/12/2026: Lần chạy lại đạt PP-OCR, YOLOv8s và VietOCR với `ultralytics-opencv-headless==8.4.230` và `opencv-python-headless==5.0.0.93`. Với cùng ảnh mẫu, VietOCR đọc `Tổng tiền thanh toán: 250.000` (mất chữ `đ` cuối), còn RapidOCR đọc `Töng tiên thanh toán: 250.000d`.
 - 08/12/2026: Lần chạy lại Donut-base bị `IndexError` khi đọc checkpoint `.bin` từ bộ nhớ đệm. Notebook chuyển sang `model.safetensors` ở commit chuyển đổi của PR #7 trong kho Hugging Face gốc và đối chiếu kích thước với Hub. Kiểm tra tokenizer cục bộ trên ba câu mẫu cho thấy bốn ký tự tạo token `<unk>` là `ề`, `ử`, `ậ` và `ị`.
+- 08/12/2026: Người làm chính xác nhận cả bốn phép thử bước 0.4 đạt. Đã đối chiếu danh sách phiên bản xuất từ Drive và tách VietOCR vào `requirements-nodeps.txt`.
 - 08/12/2026: Thêm chế độ tự chạy ở mục 0, điều 11. Chế độ áp dụng khi người làm chính nói "Tiếp tục theo AGENTS.md" và có tám cổng xác nhận G1–G8.
 - …
 

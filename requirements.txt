@@ -1,9 +1,40 @@
-# Các phiên bản đã xác nhận trên Colab. Ô 7 xuất danh sách đầy đủ
-# sau khi cả bốn phép thử đạt trong cùng một phiên chạy.
-ultralytics-opencv-headless==8.4.230
-opencv-python-headless==5.0.0.93
-rapidocr==3.10.1
-
+# Colab: Python 3.13.16 | torch 2.11.0+cu130 | CUDA 13.0 | GPU Tesla T4
+# Phương pháp A: RapidOCR 3.10.1 PP-OCRv5 Latin mobile, ONNX Runtime | CPU
+# Lý do: RapidOCR 3.10.1 đã chạy được trên Colab Python 3.13 qua ONNX Runtime CPU.
+# Dùng trên Colab có sẵn PyTorch/CUDA tương ứng.
+# NumPy đang dùng: 2.1.3 (tham khảo, không ghim).
 # --no-deps: vietocr==0.3.13
 # Trọng số VietOCR: https://github.com/pbcquoc/vietocr/releases/tag/v0.3.2
 # SHA256: 380512193a8b6cbf6fad80deacdc9b6939d10d473d199892fc6408d13775ea59
+beautifulsoup4==4.13.5
+einops==0.8.2
+filelock==4.2.4
+gdown==5.2.2
+httpx==0.28.1
+huggingface-hub==1.33.0
+lmdb==3.0.0
+matplotlib==3.10.0
+nvidia-ml-py==13.615.71
+onnxruntime==1.32.0
+opencv-python-headless==5.0.0.93
+pandas==2.2.3
+Pillow==11.3.0
+polars==1.35.2
+psutil==5.9.5
+PySocks==1.7.1
+PyYAML==6.0.3
+rapidfuzz==3.14.7
+rapidocr==3.10.1
+requests==2.32.4
+safetensors==0.8.0
+scikit-image==0.25.2
+scipy==1.16.3
+sentencepiece==0.2.2
+tokenizers==0.23.3
+torch==2.11.0+cu130
+torchvision==0.26.0+cu130
+tqdm==4.67.3
+transformers==5.20.2
+ultralytics-opencv-headless==8.4.230
+ultralytics-platform==0.1.142
+ultralytics-thop==2.2.5

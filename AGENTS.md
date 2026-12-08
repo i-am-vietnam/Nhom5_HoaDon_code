@@ -514,7 +514,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 1.2 Kiểm kê D1–D4 | G1 đã duyệt | 08/12/2026 | Ghép 1.155/1.155 ảnh train. Quyết định Q1–Q5 ở mục 13.2. |
 | 1.3 Chia tập | Đã xong | 08/12/2026 | Train/val/test: 924/116/115 ảnh. Cả 31 nhóm trùng nằm trọn trong từng tập. |
 | 1.4 Tiền xử lý | Leader duyệt | 08/12/2026 | Chốt T=5%, m=6% từ lượt `g4_20261208T125634046377Z`. |
-| 1.5 GT jsonl | Leader duyệt | 08/12/2026 | Nhãn `gt_v0` trước kiểm tra H1. G3 đã cho phép chép bản này vào đường dẫn chính. |
+| 1.5 GT jsonl | Leader duyệt, chờ chép | 08/12/2026 | Nhãn `gt_v0` trước kiểm tra H1. G3 đã cho phép chép. Ba danh sách split hiện có khớp đúng thứ tự GT của revision đã duyệt. |
 | 1.6 Xuất bảng kiểm tra nhãn | G4 đã duyệt | 08/12/2026 | Workbook ảnh nhúng đã gửi H1. |
 | 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Đang chờ H1 | 08/12/2026 | Hạn 10/12/2026. |
 | 2.1–2.3 Bộ chấm + E0 | Đã xong cục bộ | 08/12/2026 | Bộ chấm trích xuất và khoanh vùng đã qua kiểm thử. Gọi Ultralytics val khi có checkpoint và YAML tương ứng. |

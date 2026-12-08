@@ -15,14 +15,19 @@ REVISION = "g4_20261208T125634046377Z"
 SPLIT_SIZES = {"train": 924, "val": 116, "test": 115}
 
 
-def digests(directory):
-    files = {}
+def regular_files(directory):
     for path in sorted(directory.rglob("*")):
         if path.is_symlink():
             raise ValueError(f"Không hỗ trợ liên kết: {path}")
         if path.is_file():
-            with path.open("rb") as stream:
-                files[path.relative_to(directory).as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
+            yield path.relative_to(directory).as_posix(), path
+
+
+def digests(directory):
+    files = {}
+    for name, path in regular_files(directory):
+        with path.open("rb") as stream:
+            files[name] = hashlib.file_digest(stream, "sha256").hexdigest()
     return files
 
 
@@ -48,7 +53,7 @@ def stage_revision(root, stage):
         shutil.copyfile(original, stage / relative)
     for path, expected in (("data/images_pre", ids), ("data/transforms", {key + ".json" for key in ids})):
         origin = revision / path
-        if set(digests(origin)) != expected:
+        if {name for name, _ in regular_files(origin)} != expected:
             raise ValueError(f"{origin} phải chứa đúng {len(expected)} tệp theo GT.")
         shutil.copytree(origin, stage / path)
     sheets = stage / "sheets"

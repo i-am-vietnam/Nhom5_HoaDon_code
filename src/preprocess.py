@@ -68,18 +68,45 @@ def find_paper(image):
         return None
 
     corners = candidate(edges)
+    if corners is None:
+        # Khép contour của giấy bị cắt ở mép, bỏ ứng viên gần trùng khung ảnh.
+        cv2.rectangle(edges, (0, 0), (width - 1, height - 1), 255, 1)
+        corners = candidate(edges)
     if corners is not None:
-        return corners
-    # Khép contour của giấy bị cắt ở mép ảnh, bỏ ứng viên là toàn bộ khung ảnh.
-    cv2.rectangle(edges, (0, 0), (width - 1, height - 1), 255, 1)
-    return candidate(edges)
+        return corners, "canny"
+
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    brightness = int(np.clip(np.percentile(hsv[::4, ::4, 2], 60), 130, 205))
+    paper = cv2.inRange(hsv, (0, 0, brightness), (179, 80, 255))
+    size = max(3, (min(height, width) // 65) | 1)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+    paper = cv2.morphologyEx(paper, cv2.MORPH_CLOSE, kernel)
+    paper = cv2.morphologyEx(paper, cv2.MORPH_OPEN, kernel)
+    contours, _ = cv2.findContours(paper, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None, None
+    contour = max(contours, key=cv2.contourArea)
+    hull = cv2.convexHull(contour)
+    perimeter = cv2.arcLength(hull, True)
+    for epsilon in (0.02, 0.035, 0.05):
+        approx = cv2.approxPolyDP(hull, epsilon * perimeter, True)
+        if len(approx) == 4 and cv2.contourArea(contour) >= 0.75 * cv2.contourArea(approx):
+            quad = paper_quad(approx, area)
+            if quad is not None:
+                return quad, "hsv_polygon"
+    rectangle = cv2.boxPoints(cv2.minAreaRect(contour))
+    if cv2.contourArea(contour) >= 0.82 * cv2.contourArea(rectangle):
+        quad = paper_quad(rectangle, area)
+        if quad is not None and np.all(quad >= -1) and np.all(quad <= (width, height)):
+            return quad, "hsv_rectangle"
+    return None, None
 
 
 def preprocess(image):
     height, width = image.shape[:2]
     meta = {"matrix": np.eye(3).tolist(), "original_size": [width, height],
             "output_size": [width, height], "status": "no_paper"}
-    corners = find_paper(image)
+    corners, method = find_paper(image)
     if corners is None:
         return image, meta
     tl, tr, br, bl = corners
@@ -89,7 +116,7 @@ def preprocess(image):
         return image, meta
     target = np.float32([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]])
     matrix = cv2.getPerspectiveTransform(corners, target)
-    meta.update(matrix=matrix.tolist(), output_size=[w, h], status="warped")
+    meta.update(matrix=matrix.tolist(), output_size=[w, h], status="warped", method=method)
     return cv2.warpPerspective(image, matrix, (w, h)), meta
 
 
@@ -134,6 +161,7 @@ def run(root, archive=None):
     records = train_records(data / "raw")
     splits = load_splits(data / "splits", records)
     totals = restore(data, records, archive) if archive else Counter()
+    methods = Counter()
     cropped_train = train_warped = 0
     for split, ids in (() if archive else splits.items()):
         for image_id in ids:
@@ -142,6 +170,7 @@ def run(root, archive=None):
             image, meta = preprocess(original)
             image_path = data / "images_pre" / image_id
             if meta["status"] == "warped":
+                methods[meta["method"]] += 1
                 if split == "train":
                     train_warped += 1
                     cropped_train += loses_labeled_text(original, row["boxes"], meta)
@@ -159,6 +188,8 @@ def run(root, archive=None):
           f"{totals['no_paper']} không tìm được mép.")
     if not archive:
         print(f"A | Train: {cropped_train}/{train_warped} ảnh nắn có ít nhất một đỉnh nhãn bị cắt.")
+        print(f"B | Canny={methods['canny']}, HSV đa giác={methods['hsv_polygon']}, "
+              f"HSV hình chữ nhật={methods['hsv_rectangle']}.")
 
 
 def main():

@@ -26,40 +26,59 @@ def transform_polygon(polygon, matrix):
     return cv2.perspectiveTransform(coords, np.asarray(matrix, dtype=np.float64))[0]
 
 
+def paper_quad(points, image_area):
+    corners = np.asarray(points, dtype=np.float32).reshape(4, 2)
+    centered = corners - corners.mean(axis=0)
+    corners = corners[np.argsort(np.arctan2(centered[:, 1], centered[:, 0]))]
+    if not cv2.isContourConvex(corners) or not 0.30 <= cv2.contourArea(corners) / image_area <= 0.98:
+        return None
+    sides = np.roll(corners, -1, axis=0) - corners
+    lengths = np.linalg.norm(sides, axis=1)
+    if lengths.min() < 2 or lengths.max() / lengths.min() > 8:
+        return None
+    opposite_ratios = lengths[:2] / lengths[2:]
+    if not np.all((opposite_ratios >= 0.5) & (opposite_ratios <= 2.0)):
+        return None
+    previous = np.roll(sides, 1, axis=0)
+    cosine = np.sum(-previous * sides, axis=1) / (lengths * np.roll(lengths, 1))
+    if np.max(np.abs(cosine)) > 0.5 + 1e-6:  # góc trong 60°–120°
+        return None
+    # Chọn cạnh phía trên theo trung điểm, kể cả khi góc trên trái không có x+y nhỏ nhất.
+    top = int(np.argmin((corners[:, 1] + np.roll(corners[:, 1], -1)) / 2))
+    return np.roll(corners, -top, axis=0)
+
+
 def find_paper(image):
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     edges = cv2.Canny(cv2.GaussianBlur(gray, (5, 5), 0), 50, 150)
     height, width = edges.shape
     area = height * width
 
-    def candidate(plane, ceiling):
+    def candidate(plane):
         contours, _ = cv2.findContours(plane, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
         for contour in sorted(contours, key=cv2.contourArea, reverse=True):
             if cv2.contourArea(contour) < 0.30 * area:
                 break
             corners = cv2.approxPolyDP(contour, 0.02 * cv2.arcLength(contour, True), True)
-            if len(corners) != 4 or not cv2.isContourConvex(corners):
+            if len(corners) != 4:
                 continue
-            if not 0.30 * area <= cv2.contourArea(corners) <= ceiling * area:
-                continue
-            corners = corners.reshape(4, 2).astype(np.float32)
-            centered = corners - corners.mean(axis=0)
-            corners = corners[np.argsort(np.arctan2(centered[:, 1], centered[:, 0]))]
-            return np.roll(corners, -int(np.argmin(corners.sum(axis=1))), axis=0)
+            quad = paper_quad(corners, area)
+            if quad is not None:
+                return quad
         return None
 
-    corners = candidate(edges, 1.0)
+    corners = candidate(edges)
     if corners is not None:
         return corners
     # Khép contour của giấy bị cắt ở mép ảnh, bỏ ứng viên là toàn bộ khung ảnh.
     cv2.rectangle(edges, (0, 0), (width - 1, height - 1), 255, 1)
-    return candidate(edges, 0.98)
+    return candidate(edges)
 
 
-def preprocess(image, polygons):
+def preprocess(image):
     height, width = image.shape[:2]
     meta = {"matrix": np.eye(3).tolist(), "original_size": [width, height],
-            "output_size": [width, height], "status": "no_paper", "inside_fraction": None}
+            "output_size": [width, height], "status": "no_paper"}
     corners = find_paper(image)
     if corners is None:
         return image, meta
@@ -70,17 +89,26 @@ def preprocess(image, polygons):
         return image, meta
     target = np.float32([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]])
     matrix = cv2.getPerspectiveTransform(corners, target)
-    vertices = [point for polygon in polygons for point in polygon]
-    coords = transform_polygon(vertices, matrix) if vertices else np.empty((0, 2))
-    x, y = coords.T
-    inside = np.isfinite(coords).all(axis=1) & (x >= 0) & (x < w) & (y >= 0) & (y < h)
-    fraction = float(inside.mean()) if len(inside) else 0.0
-    meta["inside_fraction"] = fraction
-    if fraction < 0.95:
-        meta["status"] = "blocked"
-        return image, meta
     meta.update(matrix=matrix.tolist(), output_size=[w, h], status="warped")
     return cv2.warpPerspective(image, matrix, (w, h)), meta
+
+
+def loses_labeled_text(image, boxes, meta):
+    """Đếm chữ vốn nằm trong khung gốc nhưng bị cắt sau nắn, chỉ để báo cáo train."""
+    original_h, original_w = image.shape[:2]
+    width, height = meta["output_size"]
+    matrix = meta["matrix"]
+    for box in boxes:
+        polygon = np.asarray(box["polygon"], dtype=np.float64)
+        x, y = polygon.T
+        # Bỏ nhiễu dưới nửa pixel ở biên và các đỉnh vốn ngoài ảnh gốc.
+        inside = (x >= 0) & (x <= original_w - 1) & (y >= 0) & (y <= original_h - 1)
+        if not inside.any():
+            continue
+        x, y = transform_polygon(polygon[inside], matrix).T
+        if np.any((x < -0.5) | (x > width - 0.5) | (y < -0.5) | (y > height - 0.5)):
+            return True
+    return False
 
 
 def restore(data, records, archives):
@@ -106,12 +134,17 @@ def run(root, archive=None):
     records = train_records(data / "raw")
     splits = load_splits(data / "splits", records)
     totals = restore(data, records, archive) if archive else Counter()
-    for ids in (() if archive else splits.values()):
+    cropped_train = train_warped = 0
+    for split, ids in (() if archive else splits.items()):
         for image_id in ids:
             row = records[image_id]
-            image, meta = preprocess(read_image(row["path"]), [box["polygon"] for box in row["boxes"]])
+            original = read_image(row["path"])
+            image, meta = preprocess(original)
             image_path = data / "images_pre" / image_id
             if meta["status"] == "warped":
+                if split == "train":
+                    train_warped += 1
+                    cropped_train += loses_labeled_text(original, row["boxes"], meta)
                 ok, encoded = cv2.imencode(image_path.suffix, image)
                 if not ok:
                     raise ValueError(f"Không mã hóa được {image_id}")
@@ -123,7 +156,9 @@ def run(root, archive=None):
             totals[meta["status"]] += 1
     total = sum(totals.values())
     print(f"Tiền xử lý: {totals['warped']}/{total} nắn thành công ({totals['warped'] / total:.1%}), "
-          f"{totals['blocked']} bị chặn bởi điều kiện 95%, {totals['no_paper']} không tìm được mép.")
+          f"{totals['no_paper']} không tìm được mép.")
+    if not archive:
+        print(f"A | Train: {cropped_train}/{train_warped} ảnh nắn có ít nhất một đỉnh nhãn bị cắt.")
 
 
 def main():

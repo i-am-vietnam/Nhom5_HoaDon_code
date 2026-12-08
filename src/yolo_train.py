@@ -85,7 +85,16 @@ def train(root, *, trial, resume, imgsz):
 
     with TemporaryDirectory(dir=LOCAL.parent) as temp:
         data = trial_data(Path(temp)) if trial else LOCAL / "data.yaml"
-        model = YOLO(str(resume) if resume else "yolov8s.pt")
+
+        def load_model(checkpoint):
+            net = YOLO(str(checkpoint) if checkpoint else "yolov8s.pt")
+            if checkpoint:
+                state = net.ckpt or {}
+                if state.get("epoch", -1) < 0 or state.get("optimizer") is None:
+                    raise ValueError(f"{checkpoint} không có trạng thái để resume. Dùng last.pt của lượt chưa hoàn tất.")
+            return net
+
+        model = load_model(resume)
         saved_size = (model.ckpt or {}).get("train_args", {}).get("imgsz", 960)
         size = imgsz or (int(saved_size) if resume else 960)
         name = f"{'smoke' if trial else 'train'}_{stamp}_{size}"
@@ -94,7 +103,7 @@ def train(root, *, trial, resume, imgsz):
         def attach_callbacks(net):
             for callback, key in (("on_train_epoch_start", "start"), ("on_train_epoch_end", "train_end"),
                                   ("on_fit_epoch_end", "fit_end")):
-                net.add_callback(callback, lambda trainer, key=key: timings.update({key: perf_counter()}))
+                net.add_callback(callback, lambda trainer, key=key: timings.setdefault(key, perf_counter()))
 
         for attempt in range(2):
             attach_callbacks(model)
@@ -145,7 +154,7 @@ def train(root, *, trial, resume, imgsz):
             timings.clear()
             size = 640
             name = f"{'smoke' if trial else 'train'}_{stamp}_{size}"
-            model = YOLO(str(resume) if resume else "yolov8s.pt")
+            model = load_model(resume)
 
 
 def main():

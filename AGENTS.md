@@ -22,6 +22,32 @@
 8. Nếu một chi tiết dữ liệu chưa chắc (ví dụ định dạng cột của MC-OCR), **kiểm tra bằng code trước** rồi mới viết tiếp, và ghi kết quả vào mục 13.
 9. Mỗi bước xong: chạy thử trên vài ảnh, báo kết quả, đề xuất nội dung cập nhật mục 13, rồi `git commit` với thông điệp `buoc X.Y: ...`. Không xóa hay ghi đè dữ liệu trên Drive khi chưa hỏi.
 10. Trả lời bằng **tiếng Việt**, thuật ngữ tiếng Anh để trong ngoặc; giải thích ngắn gọn từng lệnh cần người làm chính tự chạy. Người làm chính đọc tiếng Anh chậm.
+11. **CHẾ ĐỘ TỰ CHẠY** — khi người làm chính nói "Tiếp tục theo AGENTS.md":
+
+    a. Đọc mục 13 để biết bước đang dở; làm tiếp các bước theo thứ tự mục 7, không cần hỏi từng bước.
+
+    b. Mỗi bước: viết/sửa code trong `src/` (có `main()` + `argparse`) và notebook mỏng; tự kiểm tra cú pháp và test cục bộ nếu được; commit "buoc X.Y: ..." và push.
+
+    c. Bước cần chạy trên Colab: viết notebook để tôi chỉ cần bấm Run All. Ô đầu là ô khởi động chuẩn + ô cài đặt chuẩn (`requirements.txt` + `requirements-nodeps.txt`). Ô cuối in khối "BAO CAO" ngắn (kết quả chính, số liệu, lỗi nếu có) để tôi dán lại. Kết quả quan trọng ghi thêm ra `DRIVE_ROOT/logs/`. Không giả định kết quả khi chưa có output thật.
+
+    d. Khi lỗi: in nguyên nhân thật (traceback đầy đủ, giá trị liên quan), không gộp nhiều nguyên nhân vào một thông báo chung.
+
+    e. Mỗi khi đã sửa một notebook, nhắc tôi: "Đóng tab hoặc Revert File (Ctrl+Shift+P) trước khi chạy, KHÔNG bấm Save bản cũ."
+
+    f. DỪNG và ghi rõ "CẦN XÁC NHẬN – Gx" chỉ khi gặp một trong các cổng:
+
+       - G1 Kết quả D1–D4 ở bước 1.2 — chờ leader duyệt trước khi làm 1.3 trở đi.
+       - G2 Trước huấn luyện dài (YOLO, Donut): chạy thử nhỏ xong thì đưa lệnh/notebook bản đầy đủ, tôi tự chạy.
+       - G3 Trước khi xóa hoặc ghi đè bất cứ gì trên Drive.
+       - G4 Khi cần người hỗ trợ (H1/H2) điền sheet: xuất file, báo tôi gửi.
+       - G5 Khóa v1.0 (6.1) và chạy test (6.2): luôn chờ tôi xác nhận.
+       - G6 Muốn đổi bất cứ thứ gì ở mục 2 (kiến trúc), mục 8 (định nghĩa chỉ số), hoặc thấy kế hoạch mâu thuẫn.
+       - G7 Lỗi đã thử sửa 3 lần không qua.
+       - G8 Kết quả val của A, B, C lần đầu — gửi leader xem trước khi chỉnh luật/tham số.
+
+    g. Không bao giờ: dùng tập test để chọn tham số/luật/checkpoint; commit token, dữ liệu, ảnh, checkpoint; hạ cấp torch/numpy của Colab.
+
+    h. Cuối mỗi lượt: cập nhật mục 13 và tóm tắt 3–5 dòng bằng tiếng Việt: đã xong gì, tôi cần bấm/chạy gì tiếp, đang chờ cổng nào.
 
 ---
 
@@ -508,6 +534,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 08/12/2026: YOLOv8s và VietOCR cần thử lại. Runtime có nhiều gói cùng cung cấp `cv2`. Notebook đưa OpenCV về một bản headless và in chẩn đoán YOLO. VietOCR lấy trọng số từ GitHub Release chính thức v0.3.2 vì máy chủ vocr.vn báo lỗi chứng chỉ TLS.
 - 08/12/2026: Lần chạy lại đạt PP-OCR, YOLOv8s và VietOCR với `ultralytics-opencv-headless==8.4.230` và `opencv-python-headless==5.0.0.93`. Với cùng ảnh mẫu, VietOCR đọc `Tổng tiền thanh toán: 250.000` (mất chữ `đ` cuối), còn RapidOCR đọc `Töng tiên thanh toán: 250.000d`.
 - 08/12/2026: Lần chạy lại Donut-base bị `IndexError` khi đọc checkpoint `.bin` từ bộ nhớ đệm. Notebook chuyển sang `model.safetensors` ở commit chuyển đổi của PR #7 trong kho Hugging Face gốc và đối chiếu kích thước với Hub. Kiểm tra tokenizer cục bộ trên ba câu mẫu cho thấy bốn ký tự tạo token `<unk>` là `ề`, `ử`, `ậ` và `ị`.
+- 08/12/2026: Thêm chế độ tự chạy ở mục 0, điều 11. Chế độ áp dụng khi người làm chính nói "Tiếp tục theo AGENTS.md" và có tám cổng xác nhận G1–G8.
 - …
 
 ### 13.3. Kết quả val/test (điền khi có)

@@ -148,7 +148,7 @@ Kết quả trích xuất: SELLER, ADDRESS, TIMESTAMP, TOTAL_COST → JSON / CSV
 
 ### 3.3. Nhãn chuẩn của một trường (ground truth)
 - Hai hộp cùng hàng khi phần chồng lấn dọc đạt ít nhất **50% chiều cao của hộp thấp hơn**. Nhóm hàng, sắp hàng theo y, sắp hộp trong từng hàng theo x rồi nối bằng **một dấu cách**. Dùng chung `src/text_utils.py: join_lines(items, quad=..., image_center=...)` cho nhãn chuẩn (GT), phương pháp A và B.
-- Quyết định cập nhật ở mục 13.2 chọn giữa trục ngang và bù nghiêng theo thống kê TOTAL_COST trên train. Khi chọn bù nghiêng, GT dùng polygon nhãn đã biến đổi và A dùng tứ giác RapidOCR của chính dự đoán. Lấy trung vị góc cạnh trên đã chuẩn hóa vào [-45°, 45°] rồi xoay tâm hộp ngược góc đó quanh tâm ảnh. B dùng hộp YOLO với góc 0. Áp dụng cùng quy tắc cho mọi ảnh.
+- Leader chốt bù nghiêng (b) cho GT và A, trục ngang (a) cho B. GT dùng polygon nhãn đã biến đổi và A dùng tứ giác RapidOCR của chính dự đoán. Lấy trung vị góc cạnh trên đã chuẩn hóa vào [-45°, 45°] rồi xoay tâm hộp ngược góc đó quanh tâm ảnh. B dùng hộp YOLO với góc 0. Áp dụng cùng quy tắc cho mọi ảnh.
 - Nếu trường không có dòng nào → giá trị `null` (trường vắng mặt).
 
 ---
@@ -464,8 +464,8 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 **Lưu ý khi viết lý thuyết (H2 được dùng AI hỗ trợ):** dán mục 2 và mục 11 của file này cho AI, yêu cầu viết bằng tiếng Việt, có trích dẫn nguồn [số]. **Kiểm tra lại mọi con số và tên tác giả**; không viết rằng đề tài "cải tiến" hay "SOTA".
 
 ### 10.3. Mẫu Google Sheets
-- `kiem_tra_nhan`: image_id | link_anh | split | SELLER | ADDRESS | TIMESTAMP | TOTAL_COST | loi_nhan | ghi_chu
-- `dieu_kien_anh`: image_id | link_anh | dieu_kien | ghi_chu
+- `kiem_tra_nhan`: image_id | duong_dan_drive | split | SELLER | ADDRESS | TIMESTAMP | TOTAL_COST | loi_nhan | ghi_chu | anh_xem
+- `dieu_kien_anh`: image_id | duong_dan_drive | dieu_kien | ghi_chu | anh_xem
 - `phan_tich_loi`: image_id | link_anh | phuong_phap | truong | gt | du_doan | cer | loai_loi | ghi_chu
 (Dùng Data validation để cột phân loại là danh sách chọn, tránh gõ sai.)
 
@@ -513,9 +513,9 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 1.1 Tải MC-OCR | Đã xong | 08/12/2026 | ZIP nhóm đã giải nén trên Drive; danh mục ZIP xác nhận 54.402 ảnh trong 13 thư mục. |
 | 1.2 Kiểm kê D1–D4 | G1 đã duyệt | 08/12/2026 | Ghép 1.155/1.155 ảnh train. Quyết định Q1–Q5 ở mục 13.2. |
 | 1.3 Chia tập | Đã xong | 08/12/2026 | Train/val/test: 924/116/115 ảnh. Cả 31 nhóm trùng nằm trọn trong từng tập. |
-| 1.4 Tiền xử lý | Chờ chạy lại trên Colab | 08/12/2026 | Bỏ điều kiện giữ nhãn 95%. Dùng hình học ảnh, Canny/HSV và hiệu chỉnh chiều theo chính sách từ train. |
-| 1.5 GT jsonl | Chờ chạy lại và leader xem ảnh | 08/12/2026 | Chạy `01_prepare.ipynb` để đo lại cách ghép trên train và tạo GT cùng hai ảnh ghép mới. |
-| 1.6 Xuất bảng kiểm tra nhãn | G4 chưa duyệt | 08/12/2026 | Xuất sau bước E, dùng link ảnh tiền xử lý lấy từ ID Drive, thêm thẻ điều kiện ảnh test và hướng dẫn. |
+| 1.4 Tiền xử lý | Chờ chạy lại trên Colab | 08/12/2026 | Chính sách chiều đã duyệt. Chạy lưới kiểm tra mực ngoài giấy và nới lề trên train để sửa các ca cắt sai. |
+| 1.5 GT jsonl | Chờ chạy lại và leader xem ảnh | 08/12/2026 | Ghép dòng đã duyệt. `01_prepare.ipynb` tạo GT và hai ảnh ghép trong lượt mới. |
+| 1.6 Xuất bảng kiểm tra nhãn | G4 chưa duyệt | 08/12/2026 | Workbook mới nhúng ảnh tiền xử lý JPEG, giữ `duong_dan_drive`, thẻ điều kiện ảnh test và hướng dẫn. |
 | 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Chưa làm | | |
 | 2.1–2.3 Bộ chấm + E0 | Chưa làm | | |
 | 3 Phương pháp A (val) | Chưa làm | | RapidOCR 3.10.1, PP-OCRv5 Latin mobile, ONNX Runtime CPU. |
@@ -554,6 +554,9 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 08/12/2026: Chẩn đoán chiều trên train dùng trục cạnh dài của polygon và hướng bố cục SELLER→TOTAL_COST để phân biệt 0°/180° và 90°/270°. Báo riêng ca mơ hồ. Nếu tỷ lệ lệch chiều đạt 1%, thuật toán ảnh dùng thành phần chữ sau nhị phân hóa để nhận trục dọc, xoay 90° theo chiều đã chọn trên train rồi mới nắn. Thống kê 180° để leader xem. Chính sách dùng chung được lưu tại `logs/preprocess_policy.json` của lượt chạy.
 - 08/12/2026: Thay tiêu chí G6 cũ bằng số chuỗi bắt đầu bằng chữ số trên train ở các ảnh TOTAL_COST có dòng từ khóa và dòng số riêng. Chọn bù nghiêng khi giảm số chuỗi bắt đầu bằng số ít nhất 1 điểm phần trăm, còn lại dùng trục ngang. Ghi hai số đếm, năm ví dụ và kết quả `aqosh`, `crgek`, `dnwxv` vào `logs/join_compare_train.md`. Chính sách của lần chạy mới lưu tại `logs/join_policy.json`. Chờ kết quả Colab để ghi con số chính thức vào mục 13.2.
 - 08/12/2026: `01_prepare.ipynb` tính lại trên Colab vào thư mục mới `DRIVE_ROOT/revisions/g4_<thời điểm>/`, giữ các tệp cũ và danh sách chia tập đã duyệt. Workbook xuất sau hai ảnh ghép. **CẦN XÁC NHẬN – G4** sau khi có `BAO CAO` và leader xem hai ảnh ghép mới.
+- 08/12/2026: Sau khi xem `revisions/g4_20261208T123055733394Z`, leader duyệt chia tập, chính sách chiều ảnh và giữ ảnh `no_paper` ở bước nắn. `uagtj`, `ahfqj`, `aisfu` xoay đúng. Hạn chế đã chấp nhận: giữ nguyên một ảnh ngược 180° (`ckynq`). Ghép dòng đã chốt (b) cho GT/A, (a) cho B. G4 vẫn chờ duyệt do chọn sai mép ở `tffpu`, `blbqm` và cắt sát ở `aisfu`, `ufyxi`, `kfxqd`.
+- 08/12/2026: Bổ sung kiểm tra tỷ lệ pixel mực chữ ngoài tứ giác sau nới lề. Nếu quá T, bỏ nắn phối cảnh với trạng thái `ink_outside` và giữ hiệu chỉnh chiều đã áp dụng. Đo phần diện tích polygon còn trong khung ở các ngưỡng dưới 99%, 90%, 50%. Lưới train gồm T 2/5/10% và lề mỗi phía 0/2/4/6% kích thước giấy. Ưu tiên tỷ lệ nắn cao nhất khi số hộp còn dưới 90% không vượt 0,5%. Nếu không cấu hình nào đạt, chọn ít hộp còn dưới 50% nhất và báo leader. Cố định cấu hình cho val/test. Chờ số đo Colab.
+- 08/12/2026: Drive mount qua VS Code trả ID nội bộ dạng `local-...`, nên workbook bỏ link sinh từ `xattr`. Nhúng JPEG cạnh dài 600 px, chất lượng 80 và giữ đường dẫn văn bản. Lượt mới lưu trong `revisions/` cùng báo cáo và hai ảnh ghép. **CẦN XÁC NHẬN – G4** và chờ xem ảnh. Giữ bản trong `data/` đến khi được duyệt G3.
 - 08/12/2026: Thêm chế độ tự chạy ở mục 0, điều 11. Chế độ áp dụng khi người làm chính nói "Tiếp tục theo AGENTS.md" và có tám cổng xác nhận G1–G8.
 - …
 

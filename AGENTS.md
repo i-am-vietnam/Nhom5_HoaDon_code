@@ -517,7 +517,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 1.5 GT jsonl | Chờ chạy lại và leader xem ảnh | 08/12/2026 | Ghép dòng đã duyệt. `01_prepare.ipynb` tạo GT và hai ảnh ghép trong lượt mới. |
 | 1.6 Xuất bảng kiểm tra nhãn | G4 chưa duyệt | 08/12/2026 | Workbook mới nhúng ảnh tiền xử lý JPEG, giữ `duong_dan_drive`, thẻ điều kiện ảnh test và hướng dẫn. |
 | 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Chưa làm | | |
-| 2.1–2.3 Bộ chấm + E0 | Chưa làm | | |
+| 2.1–2.3 Bộ chấm + E0 | Đã xong cục bộ | 08/12/2026 | Bộ chấm trích xuất và khoanh vùng đã qua kiểm thử. Gọi Ultralytics val khi có checkpoint và YAML tương ứng. |
 | 3 Phương pháp A (val) | Chưa làm | | RapidOCR 3.10.1, PP-OCRv5 Latin mobile, ONNX Runtime CPU. |
 | 4 Phương pháp B (val) | Chưa làm | | imgsz, conf đã chọn: |
 | 5 Phương pháp C (val) | Chưa làm | | tỷ lệ <unk>: ; input size: |
@@ -557,6 +557,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 08/12/2026: Sau khi xem `revisions/g4_20261208T123055733394Z`, leader duyệt chia tập, chính sách chiều ảnh và giữ ảnh `no_paper` ở bước nắn. `uagtj`, `ahfqj`, `aisfu` xoay đúng. Hạn chế đã chấp nhận: giữ nguyên một ảnh ngược 180° (`ckynq`). Ghép dòng đã chốt (b) cho GT/A, (a) cho B. G4 vẫn chờ duyệt do chọn sai mép ở `tffpu`, `blbqm` và cắt sát ở `aisfu`, `ufyxi`, `kfxqd`.
 - 08/12/2026: Bổ sung kiểm tra tỷ lệ pixel mực chữ ngoài tứ giác sau nới lề. Nếu quá T, bỏ nắn phối cảnh với trạng thái `ink_outside` và giữ hiệu chỉnh chiều đã áp dụng. Đo phần diện tích polygon còn trong khung ở các ngưỡng dưới 99%, 90%, 50%. Lưới train gồm T 2/5/10% và lề mỗi phía 0/2/4/6% kích thước giấy. Ưu tiên tỷ lệ nắn cao nhất khi số hộp còn dưới 90% không vượt 0,5%. Nếu không cấu hình nào đạt, chọn ít hộp còn dưới 50% nhất và báo leader. Cố định cấu hình cho val/test. Chờ số đo Colab.
 - 08/12/2026: Drive mount qua VS Code trả ID nội bộ dạng `local-...`, nên workbook bỏ link sinh từ `xattr`. Nhúng JPEG cạnh dài 600 px, chất lượng 80 và giữ đường dẫn văn bản. Lượt mới lưu trong `revisions/` cùng báo cáo và hai ảnh ghép. **CẦN XÁC NHẬN – G4** và chờ xem ảnh. Giữ bản trong `data/` đến khi được duyệt G3.
+- 08/12/2026: Hoàn tất 2.1–2.3 cục bộ khi chờ G4. Bộ chấm xuất ba bảng chính cùng `*_supplemental.csv` cho CER bỏ dấu và khớp mềm SELLER/ADDRESS. Khi mẫu số bằng 0, CER, Exact Match và Receipt Accuracy để trống. Precision, Recall và F1 dùng 0 khi mẫu số bằng 0 để macro F1 vẫn trung bình đủ bốn trường. Kiểm thử bộ chấm và ghép hộp bằng dữ liệu tạo trong thư mục tạm. Đã kiểm tra cách đọc mAP bằng kết quả Ultralytics giả lập. Chưa chạy mAP trên dữ liệu thật.
 - 08/12/2026: Thêm chế độ tự chạy ở mục 0, điều 11. Chế độ áp dụng khi người làm chính nói "Tiếp tục theo AGENTS.md" và có tám cổng xác nhận G1–G8.
 - …
 

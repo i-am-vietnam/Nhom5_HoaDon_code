@@ -123,6 +123,7 @@ Kết quả trích xuất: SELLER, ADDRESS, TIMESTAMP, TOTAL_COST → JSON / CSV
 
 ### 3.1. MC-OCR 2021 (cần kiểm tra lại bằng code ở bước 1.2)
 - Tập huấn luyện công khai khoảng **1.155 ảnh** có nhãn. Nhãn test riêng của cuộc thi **không công bố** → nhóm tự chia.
+- Với ZIP của nhóm, các bước sau kiểm kê chỉ dùng ảnh gốc trong `data/raw/train_images/train_images/` ghép được với `data/raw/mcocr_train_df.csv`. Các thư mục ảnh còn lại chỉ xuất hiện trong thống kê D1.
 - File nhãn dự kiến dạng CSV (ví dụ `mcocr_train_df.csv`), các cột thường gặp: `img_id`, `anno_polygons`, `anno_texts`, `anno_labels`, `anno_num`, `anno_image_quality`.
   - `anno_texts` và `anno_labels`: nhiều giá trị nối bằng `|||`, thứ tự tương ứng nhau.
   - `anno_polygons`: danh sách đối tượng có `category_id`, `segmentation` (đa giác), `bbox`.
@@ -508,8 +509,8 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | Bước | Trạng thái | Ngày | Ghi chú / kết quả |
 |---|---|---|---|
 | 0.1–0.4 Môi trường | Đã xong | 08/12/2026 | VS Code + Colab T4, Drive gắn được, đồng bộ GitHub công khai. Cả bốn phép thử đạt với Python 3.13.16, PyTorch 2.11.0+cu130, RapidOCR CPU, OpenCV headless, VietOCR cài riêng và Donut safetensors. Đã lưu phiên bản vào hai tệp requirements. |
-| 1.1 Tải MC-OCR | Đã chuẩn bị notebook | 08/12/2026 | `01_data.ipynb` tải ZIP nhóm vào `data/raw/` nếu cần và giữ các tệp đã có. Chờ chạy trên Colab. |
-| 1.2 Kiểm kê D1–D4 | Đã kiểm thử cục bộ, chờ G1 | 08/12/2026 | `src/prepare_data.py --inspect` xuất `logs/inspect_report.md`. Chưa có số liệu từ ZIP thực tế. |
+| 1.1 Tải MC-OCR | Đã xong | 08/12/2026 | ZIP nhóm đã giải nén trên Drive; danh mục ZIP xác nhận 54.402 ảnh trong 13 thư mục. |
+| 1.2 Kiểm kê D1–D4 | Đã chạy lại dữ liệu thật, chờ G1 | 08/12/2026 | Ghép 1.155/1.155 ảnh train. Báo cáo `logs/inspect_report_g1_20261208.md` chờ leader duyệt. |
 | 1.3 Chia tập | Chưa làm | | số ảnh thực tế train/val/test: |
 | 1.4 Tiền xử lý | Chưa làm | | tỷ lệ nắn thành công: |
 | 1.5 GT jsonl | Chưa làm | | |
@@ -537,6 +538,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 08/12/2026: Lần chạy lại Donut-base bị `IndexError` khi đọc checkpoint `.bin` từ bộ nhớ đệm. Notebook chuyển sang `model.safetensors` ở commit chuyển đổi của PR #7 trong kho Hugging Face gốc và đối chiếu kích thước với Hub. Kiểm tra tokenizer cục bộ trên ba câu mẫu cho thấy bốn ký tự tạo token `<unk>` là `ề`, `ử`, `ậ` và `ị`.
 - 08/12/2026: Người làm chính xác nhận cả bốn phép thử bước 0.4 đạt. Đã đối chiếu danh sách phiên bản xuất từ Drive và tách VietOCR vào `requirements-nodeps.txt`.
 - 08/12/2026: Đã chuẩn bị bước 1.1–1.2 và kiểm thử cục bộ bằng ZIP, CSV và ảnh mẫu. Notebook ghi D1–D4, chất lượng và cặp trùng SHA-256. Cần chạy dữ liệu nhóm trên Colab và gửi kết quả cho leader duyệt ở G1.
+- 08/12/2026: Chạy lại G1 trên ZIP thật. Mã cũ gặp 9–10 ảnh cùng basename cho mỗi ID do các bản dẫn xuất. Sau khi giới hạn theo thư mục train gốc, ghép 1.155/1.155 ảnh, còn 53.247 ảnh ngoài tập train. Ghi nhận 1 lệch lớp `TOTAL_TOTAL_COST`, 0 ảnh train có EXIF Orientation khác 1, 31 nhóm trùng SHA-256 và 13 nhóm trùng nội dung. TOTAL_COST có 880 ảnh tách dòng, 12 cùng dòng, 17 chỉ số và 246 ảnh nhóm khác. Chờ G1 duyệt trước khi chia tập.
 - 08/12/2026: Thêm chế độ tự chạy ở mục 0, điều 11. Chế độ áp dụng khi người làm chính nói "Tiếp tục theo AGENTS.md" và có tám cổng xác nhận G1–G8.
 - …
 

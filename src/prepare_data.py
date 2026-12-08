@@ -25,6 +25,9 @@ else:
 
 FILE_ID = "1LDUktQgnWdq-tAYOdlWRCuB21qeqBrji"
 ARCHIVE_SIZE = 2_271_709_772
+TRAIN_CSV = Path("mcocr_train_df.csv")
+TRAIN_IMAGES = Path("train_images/train_images")
+TRAIN_COUNT = 1155
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 EXPECTED_LABELS = dict(zip(("15", "16", "17", "18"), FIELDS, strict=True))
 REQUIRED_COLUMNS = {"img_id", "anno_polygons", "anno_texts", "anno_labels"}
@@ -33,6 +36,7 @@ AMOUNT = re.compile(r"\d(?:[\d\s.,]*\d)?")
 AMOUNT_ONLY = re.compile(r"^[\s:=-]*[+-]?\s*\d(?:[\d\s.,]*\d)?\s*(?:vnd|vnđ|đ|d|₫|dong)?[\s.]*$")
 TIME = re.compile(r"(?<!\d)(?:[01]?\d|2[0-3])\s*:\s*[0-5]\d(?!\d)")
 DATE_WORDS = re.compile(r"\b(?:ngay|gio)\b")
+TOTAL_GROUPS = ("Tách dòng từ khóa và số", "Cùng dòng từ khóa và số", "Chỉ có số", "Khác")
 
 
 def copy_new(source, target):
@@ -136,17 +140,36 @@ def lower_plain(text):
                    if not unicodedata.combining(c))
 
 
-def find_image(image_id, csv_path, raw, images, names):
-    parts = PurePosixPath(image_id.replace("\\", "/"))
-    for directory in (csv_path.parent, raw):
-        candidate = directory.joinpath(*parts.parts)
-        if candidate in images:
-            return candidate, False
-    candidates = names[parts.name.casefold()]
-    near = [path for path in candidates if path.is_relative_to(csv_path.parent)]
-    if len(near) == 1:
-        return near[0], False
+def image_match_keys(name):
+    parts = PurePosixPath(name.strip().replace("\\", "/"))
+    filename = unicodedata.normalize("NFC", parts.name).casefold()
+    stem = PurePosixPath(filename).stem if PurePosixPath(filename).suffix in IMAGE_EXTENSIONS else filename
+    return filename, stem
+
+
+def find_image(image_id, filenames, stems):
+    filename, stem = image_match_keys(image_id)
+    candidates = filenames.get(filename) or stems.get(stem, ())
     return (candidates[0], False) if len(candidates) == 1 else (None, bool(candidates))
+
+
+def clean(text):
+    if text is None:
+        return None
+    return " ".join(unicodedata.normalize("NFC", text).split()) or None
+
+
+def classify_total(lines):
+    normalized = [lower_plain(text) for text in lines]
+    keywords = [i for i, text in enumerate(normalized) if KEYWORDS.search(text)]
+    only_amount = [i for i, text in enumerate(normalized) if AMOUNT_ONLY.fullmatch(text)]
+    if any(i != j for i in keywords for j in only_amount):
+        return TOTAL_GROUPS[0]
+    if any(AMOUNT.search(normalized[i]) for i in keywords):
+        return TOTAL_GROUPS[1]
+    if normalized and len(only_amount) == len(normalized):
+        return TOTAL_GROUPS[2]
+    return TOTAL_GROUPS[3]
 
 
 def count_quality(values):
@@ -178,9 +201,13 @@ def inspect_data(raw, logs):
     files = sorted(p for p in raw.rglob("*") if p.is_file())
     csv_paths = [p for p in files if p.suffix.lower() == ".csv"]
     images = {p for p in files if p.suffix.lower() in IMAGE_EXTENSIONS}
-    names = defaultdict(list)
-    for path in sorted(images):
-        names[path.name.casefold()].append(path)
+    train_dir = raw / TRAIN_IMAGES
+    training_images = {path for path in images if path.is_relative_to(train_dir)}
+    filenames, stems = defaultdict(list), defaultdict(list)
+    for path in sorted(training_images):
+        filename, stem = image_match_keys(path.name)
+        filenames[filename].append(path)
+        stems[stem].append(path)
 
     def relative(path):
         return path.relative_to(raw).as_posix()
@@ -188,7 +215,7 @@ def inspect_data(raw, logs):
     csv_rows = []
     issues = defaultdict(list)
     mapping = Counter()
-    annotated = set()
+    matched_rows = 0
     receipts = {}
     row_count = 0
     for path in csv_paths:
@@ -196,19 +223,20 @@ def inspect_data(raw, logs):
             reader = csv.DictReader(stream)
             columns = reader.fieldnames or []
             schema_ok = REQUIRED_COLUMNS.issubset(columns)
+            selected = path == raw / TRAIN_CSV and schema_ok
             count = 0
             for row in reader:
                 count += 1
-                if not schema_ok:
+                if not selected:
                     continue
                 row_count += 1
                 location = f"{relative(path)}:{reader.line_num}"
                 image_id = (row.get("img_id") or "").strip()
                 if not image_id:
                     issues["ID ảnh rỗng"].append(location)
-                resolved, ambiguous = find_image(image_id, path, raw, images, names)
+                resolved, ambiguous = find_image(image_id, filenames, stems)
                 if resolved:
-                    annotated.add(resolved)
+                    matched_rows += 1
                 elif image_id:
                     reason = "ID ảnh có nhiều file ứng viên" if ambiguous else "Nhãn có ID nhưng thiếu file ảnh"
                     issues[reason].append(f"{location} — {image_id}")
@@ -230,7 +258,10 @@ def inspect_data(raw, logs):
                     category = str(polygon.get("category_id"))
                     mapping[category, label.strip()] += 1
                     if EXPECTED_LABELS.get(category) != canonical(label):
-                        issues["Category không khớp label"].append(f"{location} — {image_id}, vị trí {index + 1}: {category} ↔ {label!r}")
+                        text = texts[index] if index < len(texts) else None
+                        issues["Category không khớp label"].append(
+                            f"{location} — img_id={image_id!r}, vị trí={index + 1}, "
+                            f"category_id={category}, label={label!r}, text={text!r}")
 
                 fields = defaultdict(list)
                 for index, (label, text) in enumerate(zip(labels, texts)):
@@ -251,23 +282,32 @@ def inspect_data(raw, logs):
                         issues["Nhãn lặp theo ID hoặc file"].append(f"{location} — {image_id}")
                     else:
                         receipts[key] = (image_id, ordered, polygons, row.get("anno_image_quality"))
-            csv_rows.append((relative(path), count, columns, schema_ok))
+            csv_rows.append((relative(path), count, columns, selected))
 
-    by_folder = Counter(relative(path.parent) for path in images)
+    annotated = {path for path in receipts if isinstance(path, Path)}
+    by_folder = defaultdict(list)
+    folder_sizes = defaultdict(lambda: [0, 0, 0])
     hashes = defaultdict(list)
     oriented = {}
     for path in sorted(images):
+        by_folder[path.parent].append(path)
         try:
-            with path.open("rb") as handle:
-                hashes[hashlib.file_digest(handle, "sha256").hexdigest()].append(path)
+            if path in annotated:
+                with path.open("rb") as handle:
+                    hashes[hashlib.file_digest(handle, "sha256").hexdigest()].append(path)
             with Image.open(path) as image:
-                image.load()
-                orientation = image.getexif().get(274, 1)
-                if orientation != 1:
-                    oriented[path] = (orientation, image.size, ImageOps.exif_transpose(image).size)
+                stats = folder_sizes[path.parent]
+                stats[0] += 1
+                stats[1] += image.width
+                stats[2] += image.height
+                if path in annotated:
+                    image.load()
+                    orientation = image.getexif().get(274, 1)
+                    if orientation != 1:
+                        oriented[path] = (orientation, image.size, ImageOps.exif_transpose(image).size)
         except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
             issues["Ảnh không đọc được"].append(f"{relative(path)} — {error}")
-    issues["File ảnh không có nhãn"].extend(relative(path) for path in sorted(images - annotated))
+    unmatched = images - annotated
 
     tree = []
     for part in sorted(raw.iterdir()):
@@ -278,10 +318,29 @@ def inspect_data(raw, logs):
     lines = ["# Kiểm kê MC-OCR", "", "## D1 — Cây thư mục raw (2 cấp)", *tree,
              "", "### CSV", f"- Tổng CSV: {len(csv_paths)}"]
     lines.extend(f"- `{path}` — {count} dòng; cột {', '.join(columns) or 'trống'}; "
-                 f"{'có schema nhãn MC-OCR' if schema_ok else 'chỉ kiểm kê CSV'}"
-                 for path, count, columns, schema_ok in csv_rows)
+                 f"{'nguồn nhãn train được chọn' if selected else 'chỉ kiểm kê CSV'}"
+                 for path, count, columns, selected in csv_rows)
     lines.extend(["", f"### Ảnh — {len(images)} file"])
-    lines.extend(f"- `{folder}`: {count}" for folder, count in sorted(by_folder.items()))
+    lines.extend([f"- Ghép {TRAIN_CSV} ↔ {TRAIN_IMAGES}: ưu tiên basename và phần mở rộng, "
+                  "so không phân biệt hoa/thường; dùng stem duy nhất nếu thiếu hoặc khác đuôi.",
+                  "- Kiểm tra giải mã toàn bộ ảnh train đã ghép; với ảnh ngoài tập ghép, chỉ đọc header.",
+                  f"- Số ảnh có nhãn tìm thấy file: {len(annotated)} ({matched_rows} dòng CSV ghép được).",
+                  f"- Số file ảnh không có nhãn train ghép được: {len(unmatched)}, "
+                  f"trong đó {len(training_images - annotated)} nằm trong thư mục train và "
+                  f"{len(images - training_images)} nằm ngoài thư mục train."])
+    if len(annotated) != TRAIN_COUNT:
+        lines.append(f"- Cần kiểm tra: dự kiến {TRAIN_COUNT} ảnh train có nhãn, tìm thấy {len(annotated)}.")
+    matched_examples = [f"{receipts[path][0]} → {relative(path)}" for path in sorted(annotated)[:3]]
+    unmatched_examples = [relative(path) for path in sorted(unmatched)[:3]]
+    for title, examples in (("Ảnh ghép được", matched_examples), ("Ảnh không có nhãn train ghép được", unmatched_examples)):
+        lines.append(f"- Ví dụ {title}: {'; '.join(examples) or 'không có'}.")
+    lines.extend(["", "| Thư mục | Ảnh | Ghép nhãn train | Kích thước gốc trung bình (rộng × cao px) | Ví dụ |",
+                  "|---|---:|---:|---|---|"])
+    for folder, files_ in sorted(by_folder.items()):
+        count, sum_w, sum_h = folder_sizes[folder]
+        size = f"{sum_w / count:.1f} × {sum_h / count:.1f} ({count} đọc được header)" if count else "không có"
+        examples = ", ".join(path.name for path in files_[:3])
+        lines.append(f"| {relative(folder)} | {len(files_)} | {sum(path in annotated for path in files_)} | {size} | {examples} |")
 
     def details(names_):
         for name in names_:
@@ -289,51 +348,57 @@ def inspect_data(raw, logs):
             lines.extend([f"\n### {name} — {len(entries)}", *(f"- {entry}" for entry in entries)])
 
     details(("ID ảnh rỗng", "Nhãn có ID nhưng thiếu file ảnh", "ID ảnh có nhiều file ứng viên",
-             "File ảnh không có nhãn", "Ảnh không đọc được", "Nhãn lặp theo ID hoặc file"))
+             "Ảnh không đọc được", "Nhãn lặp theo ID hoặc file"))
     lines.extend(["", "## D2 — Tính nhất quán của nhãn", f"- Đã kiểm tra {row_count} dòng CSV có schema nhãn.",
                   "", "| category_id | Label gốc | Số lần |", "|---|---|---:|"])
     lines.extend(f"| {category} | {label} | {count} |" for (category, label), count in sorted(mapping.items()))
     details(("Không đọc được polygon", "Sai số lượng D2", "Category không khớp label"))
 
-    all_fields = [receipt[1] for receipt in receipts.values()]
-    lines.extend(["", "## D3 — Số dòng và ví dụ", f"- Mẫu số: {len(receipts)} ảnh có dòng CSV riêng biệt; dùng dòng đầu nếu lặp.",
-                  "- Ví dụ được sắp theo y tâm, rồi x tâm. Dòng thiếu polygon xếp cuối."])
+    training_receipts = [receipts[path] for path in sorted(annotated)]
+    amounts = defaultdict(list)
+    examples_by_field = {}
+    distribution = {}
+    lines.extend(["", "## D3 — Số dòng và ví dụ",
+                  f"- Mẫu số: {len(training_receipts)} ảnh train đã ghép với CSV.",
+                  "- Ví dụ theo y tâm rồi x tâm, dòng thiếu polygon xếp cuối."])
     for field in FIELDS:
-        count = Counter(min(3, len(fields.get(field, []))) for fields in all_fields)
-        lines.append(f"\n### {field} — thiếu {count[0]}, 1 dòng: {count[1]}, 2 dòng: {count[2]}, 3+: {count[3]}")
-        examples = [(image_id, fields[field]) for image_id, fields, _, _ in receipts.values() if field in fields]
+        count = Counter(min(3, len(fields.get(field, []))) for _, fields, _, _ in training_receipts)
+        distribution[field] = f"thiếu {count[0]}, 1 dòng {count[1]}, 2 dòng {count[2]}, 3+ {count[3]}"
+        lines.append(f"\n### {field} — {distribution[field]}")
+        examples = [(image_id, fields[field]) for image_id, fields, _, _ in training_receipts if field in fields]
         examples.sort(key=lambda pair: (-len(pair[1]), pair[0]))
-        for image_id, example in examples[:5]:
-            lines.append(f"- `{image_id}`")
-            lines.extend(f"  {i}. {text}" for i, text in enumerate(example, 1))
+        limit = {"SELLER": 3, "ADDRESS": 3, "TIMESTAMP": 5}.get(field, 0)
+        examples_by_field[field] = examples[:limit]
+        for image_id, parts in examples_by_field[field]:
+            lines.append(f"- `{image_id}` — ghép: {' '.join(parts)}")
 
-    amounts = [list(map(lower_plain, fields["TOTAL_COST"])) for fields in all_fields if "TOTAL_COST" in fields]
-    separate = together = both = numeric_only = 0
-    for group in amounts:
-        keywords = [i for i, text in enumerate(group) if KEYWORDS.search(text)]
-        numbers = [i for i, text in enumerate(group) if AMOUNT_ONLY.fullmatch(text)]
-        on_separate_lines = any(i != j for i in keywords for j in numbers)
-        on_same_line = any(AMOUNT.search(group[i]) for i in keywords)
-        separate += on_separate_lines
-        together += on_same_line
-        both += on_separate_lines or on_same_line
-        numeric_only += len(numbers) == len(group)
-    stamps = [list(map(lower_plain, fields["TIMESTAMP"])) for fields in all_fields if "TIMESTAMP" in fields]
+    for image_id, fields, _, _ in training_receipts:
+        parts = fields.get("TOTAL_COST", [])
+        amounts[classify_total(parts)].append((image_id, parts))
+    stamps = [list(map(lower_plain, fields["TIMESTAMP"]))
+              for _, fields, _, _ in training_receipts if "TIMESTAMP" in fields]
     times = sum(any(TIME.search(text) for text in stamp) for stamp in stamps)
     words = sum(any(DATE_WORDS.search(text) for text in stamp) for stamp in stamps)
 
     def ratio(count, total):
         return f"{count}/{total} ({count / total:.1%})" if total else "0/0 (không có mẫu)"
 
-    lines.extend(["", f"- TOTAL_COST, có cả từ khóa và số tiền: {ratio(both, len(amounts))}",
-                  f"- TOTAL_COST, từ khóa và dòng chỉ có số tiền tách riêng: {ratio(separate, len(amounts))}",
-                  f"- TOTAL_COST, có dòng chứa cả từ khóa và số: {ratio(together, len(amounts))}",
-                  f"- TOTAL_COST, tất cả dòng chỉ có số tiền: {ratio(numeric_only, len(amounts))}",
-                  f"- TIMESTAMP, có giờ hh:mm: {ratio(times, len(stamps))}",
+    lines.extend(["", "### Phân nhóm TOTAL_COST",
+                  "- Mỗi ảnh thuộc một nhóm theo thứ tự ưu tiên dưới đây. Nhóm Khác gồm cả ảnh thiếu trường.",
+                  "- Các tỷ lệ lẻ có thể lệch 0,1 điểm phần trăm khi cộng do làm tròn."])
+    cost_examples = {}
+    for group in TOTAL_GROUPS:
+        members = amounts[group]
+        lines.append(f"- **{group}**: {ratio(len(members), len(training_receipts))}.")
+        cost_examples[group] = sorted(members, key=lambda pair: (not pair[1], pair[0]))[:3]
+        for image_id, parts in cost_examples[group]:
+            lines.append(f"  - `{image_id}` — ghép: {' '.join(parts) if parts else '(thiếu TOTAL_COST)'}")
+            lines.extend(f"    {i}. {part}" for i, part in enumerate(parts, 1))
+    lines.extend([f"- TIMESTAMP, có giờ hh:mm: {ratio(times, len(stamps))}",
                   f"- TIMESTAMP, có chữ Ngày hoặc Giờ: {ratio(words, len(stamps))}",
                   "", "### Số dòng theo từng ảnh", "| ID ảnh | " + " | ".join(FIELDS) + " |",
                   "|---|---:|---:|---:|---:|"])
-    for image_id, fields, _, _ in receipts.values():
+    for image_id, fields, _, _ in training_receipts:
         counts = " | ".join(str(len(fields.get(field, []))) for field in FIELDS)
         escaped_id = image_id.replace("|", r"\|")
         lines.append(f"| {escaped_id} | {counts} |")
@@ -363,37 +428,70 @@ def inspect_data(raw, logs):
                      f"kích thước nhãn {annotated_sizes}; {verdict}.")
 
     quality = []
-    for _, _, _, raw_quality in receipts.values():
+    for _, _, _, raw_quality in training_receipts:
         try:
             value = float(raw_quality)
         except (TypeError, ValueError):
             continue
         if math.isfinite(value):
             quality.append(value)
-    duplicate_groups = [paths for paths in hashes.values() if len(paths) > 1]
-    pairs = sum(math.comb(len(paths), 2) for paths in duplicate_groups)
-    lines.extend(["", "## Chất lượng và trùng ảnh", f"- {count_quality(quality)}",
-                  f"- Thiếu/không hợp lệ quality: {len(receipts) - len(quality)}",
-                  f"- SHA-256 theo nội dung tệp: {pairs} cặp trong {len(duplicate_groups)} nhóm."])
-    lines.extend("- " + ", ".join(relative(path) for path in paths) for paths in duplicate_groups)
+    content_keys = defaultdict(list)
+    for image_id, fields, _, _ in training_receipts:
+        key = tuple(clean(" ".join(fields.get(field, []))) for field in ("SELLER", "TIMESTAMP", "TOTAL_COST"))
+        if all(key):
+            content_keys[key].append(image_id)
+    hash_groups = [paths for paths in hashes.values() if len(paths) > 1]
+    content_groups = [(key, ids) for key, ids in content_keys.items() if len(ids) > 1]
+    pairs = sum(math.comb(len(paths), 2) for paths in hash_groups)
+    content_pairs = sum(math.comb(len(ids), 2) for _, ids in content_groups)
+    lines.extend(["", "## Chất lượng và trùng ảnh train có nhãn", f"- {count_quality(quality)}",
+                  f"- Thiếu/không hợp lệ quality: {len(training_receipts) - len(quality)}",
+                  f"- SHA-256 tệp: {len(hash_groups)} nhóm, {pairs} cặp trên {sum(map(len, hashes.values()))} tệp băm được.",
+                  "- Ví dụ trùng SHA-256 (tối đa 5 nhóm):"])
+    lines.extend("  - " + ", ".join(relative(path) for path in paths) for paths in hash_groups[:5])
+    lines.extend([f"- SELLER + TIMESTAMP + TOTAL_COST sau clean mục 8.1: "
+                  f"{len(content_groups)} nhóm, {content_pairs} cặp trên {sum(map(len, content_keys.values()))} ảnh đủ ba trường.",
+                  "- Ví dụ trùng nội dung (tối đa 5 nhóm):"])
+    lines.extend(f"  - {', '.join(ids)} — {key!r}" for key, ids in content_groups[:5])
 
     logs.mkdir(parents=True, exist_ok=True)
     destination = report_path(logs)
     with destination.open("x", encoding="utf-8") as stream:
         stream.write("\n".join(lines) + "\n")
+    def short(text, width=90):
+        flat = " ".join(text.split())
+        return flat if len(flat) <= width else flat[:width - 1] + "…"
+
     print("\n=== BAO CAO ===")
-    print(f"D1: {len(csv_paths)} CSV, {len(images)} ảnh, {len(receipts)} ID có dòng nhãn; "
-          f"thiếu ảnh {len(issues['Nhãn có ID nhưng thiếu file ảnh'])}, "
-          f"ảnh không có nhãn {len(issues['File ảnh không có nhãn'])}, ảnh lỗi {len(issues['Ảnh không đọc được'])}.")
-    print(f"D2: {row_count} dòng nhãn, {len(issues['Sai số lượng D2'])} sai số lượng, "
+    print(f"D1: {len(csv_paths)} CSV, {len(images)} ảnh ở {len(by_folder)} thư mục; "
+          f"{len(annotated)}/{TRAIN_COUNT} ảnh train có nhãn tìm thấy file, "
+          f"{len(unmatched)} file không ghép nhãn train ({len(training_images - annotated)} trong thư mục train), "
+          f"{len(issues['Nhãn có ID nhưng thiếu file ảnh'])} dòng CSV thiếu file, "
+          f"{len(issues['ID ảnh có nhiều file ứng viên'])} dòng mơ hồ, {len(issues['Ảnh không đọc được'])} lỗi ảnh.")
+    print("  Ghép được:", "; ".join(matched_examples) or "không có")
+    print("  Không ghép:", "; ".join(unmatched_examples) or "không có")
+    print(f"D2: {row_count} dòng train, {len(issues['Sai số lượng D2'])} sai số lượng, "
           f"{len(issues['Không đọc được polygon'])} lỗi polygon, {len(issues['Category không khớp label'])} lệch lớp.")
-    print(f"D3: TOTAL_COST tách dòng {ratio(separate, len(amounts))}, chỉ số {ratio(numeric_only, len(amounts))}; "
-          f"TIMESTAMP có giờ {ratio(times, len(stamps))}, chữ Ngày/Giờ {ratio(words, len(stamps))}.")
-    print(f"D4: {len(oriented)} ảnh cần xem EXIF; {pairs} cặp trùng SHA-256.")
+    for mismatch in issues["Category không khớp label"][:3]:
+        print(f"  {mismatch}")
+    print(f"D3: TIMESTAMP có giờ {ratio(times, len(stamps))}, chữ Ngày/Giờ {ratio(words, len(stamps))}.")
+    for group in TOTAL_GROUPS:
+        print(f"  TOTAL_COST {group}: {ratio(len(amounts[group]), len(training_receipts))}")
+        for image_id, parts in cost_examples[group]:
+            joined = " ".join(parts) if parts else "(thiếu TOTAL_COST)"
+            ordered = " / ".join(parts) if parts else "∅"
+            print(f"    {image_id}: {short(ordered)} → {short(joined)}")
+    for field in ("TIMESTAMP", "SELLER", "ADDRESS"):
+        print(f"  {field}: {distribution[field]}")
+        for image_id, parts in examples_by_field[field]:
+            print(f"    {image_id}: {short(' '.join(parts))}")
+    print(f"D4: {len(oriented)} ảnh train có EXIF Orientation khác 1. "
+          f"Trùng trong train: SHA-256 {len(hash_groups)} nhóm/{pairs} cặp; "
+          f"nội dung {len(content_groups)} nhóm/{content_pairs} cặp.")
     print(f"Báo cáo đầy đủ: {destination}")
     print("CẦN XÁC NHẬN – G1")
-    if not row_count or not images:
-        raise RuntimeError("Chưa thấy đủ CSV nhãn MC-OCR và ảnh. Xem báo cáo D1 để kiểm tra cấu trúc ZIP.")
+    if not row_count or not annotated:
+        raise RuntimeError(f"Không ghép được ảnh train từ {raw / TRAIN_CSV} và {train_dir}. Xem D1 trong báo cáo.")
 
 
 def main():

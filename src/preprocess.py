@@ -102,10 +102,88 @@ def find_paper(image):
     return None, None
 
 
-def preprocess(image):
+def text_is_vertical(image):
+    """Ước lượng trục dòng chữ bằng các thành phần mực nối theo hai hướng."""
+    height, width = image.shape[:2]
+    scale = min(1.0, 720 / max(height, width))
+    gray = cv2.resize(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), None, fx=scale, fy=scale,
+                      interpolation=cv2.INTER_AREA)
+    if min(gray.shape) < 31:
+        return False
+    ink = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                                cv2.THRESH_BINARY_INV, 31, 12)
+
+    def horizontal_score(mask):
+        h, w = mask.shape
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (max(5, round(min(h, w) / 45)), 1))
+        bands = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+        _, _, stats, _ = cv2.connectedComponentsWithStats(bands, connectivity=8)
+        x, y, widths, heights, areas = stats[1:].T
+        useful = ((x > 0) & (y > 0) & (x + widths < w) & (y + heights < h)
+                  & (heights >= 3) & (heights <= 0.12 * h) & (widths >= 3 * heights)
+                  & (areas >= 0.25 * widths * heights))
+        return int(areas[useful].sum())
+
+    return horizontal_score(ink.T.copy()) > max(30, 1.25 * horizontal_score(ink))
+
+
+def label_orientation(boxes):
+    """Chẩn đoán train: trục cạnh dài, dấu theo SELLER→TOTAL_COST; None nếu mơ hồ."""
+    votes = Counter()
+    centers = {"SELLER": [], "TOTAL_COST": []}
+    for box in boxes:
+        points = np.asarray(box["polygon"], dtype=np.float32)
+        corners = cv2.boxPoints(cv2.minAreaRect(points))
+        sides = np.roll(corners, -1, axis=0) - corners
+        lengths = np.linalg.norm(sides, axis=1)
+        edge = sides[lengths.argmax()]
+        if lengths.min() > 0 and lengths.max() >= 1.6 * lengths.min():
+            votes["vertical" if abs(edge[1]) > abs(edge[0]) else "horizontal"] += 1
+        if box["label"] in centers:
+            centers[box["label"]].append(points.mean(axis=0))
+    if not all(centers.values()) or votes["vertical"] == votes["horizontal"]:
+        return None
+    dx, dy = np.median(centers["TOTAL_COST"], axis=0) - np.median(centers["SELLER"], axis=0)
+    if votes["vertical"] > votes["horizontal"]:
+        return (90 if dx < 0 else 270) if abs(dx) >= max(10, abs(dy)) else None
+    return (0 if dy > 0 else 180) if abs(dy) >= max(10, abs(dx)) else None
+
+
+def orientation_policy(train, records):
+    groups = {}
+    for key in train:
+        direction = label_orientation(records[key]["boxes"])
+        groups.setdefault(direction, []).append(key)
+    for direction in (0, 90, 180, 270, None):
+        keys = groups.get(direction, [])
+        name = "không xác định" if direction is None else f"~{direction}°"
+        print(f"C | Hướng nhãn {name}: {len(keys)} ảnh. Ví dụ: {', '.join(keys[:5]) or 'không có'}")
+    rotated = sum(len(groups.get(angle, [])) for angle in (90, 180, 270))
+    # Khi ngang/dọc không cho biết chiều, chọn chiều 90° phổ biến hơn trên train.
+    correction = (270 if len(groups.get(90, [])) >= len(groups.get(270, [])) else 90) if rotated * 100 >= len(train) else 0
+    print(f"C | Train lệch chiều: {rotated}/{len(train)} ({rotated / len(train):.2%}). "
+          f"Xoay {correction}° theo chiều kim đồng hồ nếu phát hiện chữ dọc. "
+          f"Báo leader {len(groups.get(180, []))} ảnh ước lượng ~180°.")
+    return correction, {key: angle for angle, keys in groups.items() for key in keys}
+
+
+def orient_image(image, vertical_rotation):
+    height, width = image.shape[:2]
+    if vertical_rotation == 90:
+        return cv2.rotate(image, cv2.ROTATE_90_CLOCKWISE), np.array([[0, -1, height - 1], [1, 0, 0], [0, 0, 1]])
+    if vertical_rotation == 270:
+        return cv2.rotate(image, cv2.ROTATE_90_COUNTERCLOCKWISE), np.array([[0, 1, 0], [-1, 0, width - 1], [0, 0, 1]])
+    return image, np.eye(3)
+
+
+def preprocess(image, *, vertical_rotation=0):
     height, width = image.shape[:2]
     meta = {"matrix": np.eye(3).tolist(), "original_size": [width, height],
-            "output_size": [width, height], "status": "no_paper"}
+            "output_size": [width, height], "status": "no_paper", "rotation": 0}
+    vertical = bool(vertical_rotation and text_is_vertical(image))
+    rotation = vertical_rotation if vertical else 0
+    image, rotate_matrix = orient_image(image, rotation)
+    meta.update(rotation=rotation, matrix=rotate_matrix.tolist(), output_size=list(image.shape[:2][::-1]))
     corners, method = find_paper(image)
     if corners is None:
         return image, meta
@@ -116,7 +194,7 @@ def preprocess(image):
         return image, meta
     target = np.float32([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]])
     matrix = cv2.getPerspectiveTransform(corners, target)
-    meta.update(matrix=matrix.tolist(), output_size=[w, h], status="warped", method=method)
+    meta.update(matrix=(matrix @ rotate_matrix).tolist(), output_size=[w, h], status="warped", method=method)
     return cv2.warpPerspective(image, matrix, (w, h)), meta
 
 
@@ -162,18 +240,29 @@ def run(root, archive=None):
     splits = load_splits(data / "splits", records)
     totals = restore(data, records, archive) if archive else Counter()
     methods = Counter()
-    cropped_train = train_warped = 0
+    cropped_train = train_warped = known = axis_correct = upright = side_known = side_upright = 0
+    correction, directions = orientation_policy(splits["train"], records) if not archive else (0, {})
     for split, ids in (() if archive else splits.items()):
         for image_id in ids:
             row = records[image_id]
             original = read_image(row["path"])
-            image, meta = preprocess(original)
+            image, meta = preprocess(original, vertical_rotation=correction)
+            if split == "train" and (angle := directions[image_id]) is not None:
+                rotated = bool(meta["rotation"])
+                sideways = angle in (90, 270)
+                correct = (angle + meta["rotation"]) % 360 == 0
+                known += 1
+                axis_correct += rotated == sideways
+                upright += correct
+                side_known += sideways
+                side_upright += sideways and correct
             image_path = data / "images_pre" / image_id
             if meta["status"] == "warped":
                 methods[meta["method"]] += 1
                 if split == "train":
                     train_warped += 1
                     cropped_train += loses_labeled_text(original, row["boxes"], meta)
+            if meta["status"] == "warped" or meta["rotation"]:
                 ok, encoded = cv2.imencode(image_path.suffix, image)
                 if not ok:
                     raise ValueError(f"Không mã hóa được {image_id}")
@@ -190,6 +279,11 @@ def run(root, archive=None):
         print(f"A | Train: {cropped_train}/{train_warped} ảnh nắn có ít nhất một đỉnh nhãn bị cắt.")
         print(f"B | Canny={methods['canny']}, HSV đa giác={methods['hsv_polygon']}, "
               f"HSV hình chữ nhật={methods['hsv_rectangle']}.")
+        def rate(count, count_total):
+            return f"{count}/{count_total} ({count / count_total:.2%})" if count_total else "0/0 (không có mẫu)"
+
+        print(f"C | Độ chính xác train theo chẩn đoán nhãn: đúng trục {rate(axis_correct, known)}, "
+              f"đúng chiều 0° {rate(upright, known)}, sửa đúng ảnh 90°/270° {rate(side_upright, side_known)}.")
 
 
 def main():

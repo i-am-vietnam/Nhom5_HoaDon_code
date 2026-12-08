@@ -513,12 +513,13 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 1.1 Tải MC-OCR | Đã xong | 08/12/2026 | ZIP nhóm đã giải nén trên Drive; danh mục ZIP xác nhận 54.402 ảnh trong 13 thư mục. |
 | 1.2 Kiểm kê D1–D4 | G1 đã duyệt | 08/12/2026 | Ghép 1.155/1.155 ảnh train. Quyết định Q1–Q5 ở mục 13.2. |
 | 1.3 Chia tập | Đã xong | 08/12/2026 | Train/val/test: 924/116/115 ảnh. Cả 31 nhóm trùng nằm trọn trong từng tập. |
-| 1.4 Tiền xử lý | Chờ chạy lại trên Colab | 08/12/2026 | Chính sách chiều đã duyệt. Chạy lưới kiểm tra mực ngoài giấy và nới lề trên train để sửa các ca cắt sai. |
-| 1.5 GT jsonl | Chờ chạy lại và leader xem ảnh | 08/12/2026 | Ghép dòng đã duyệt. `01_prepare.ipynb` tạo GT và hai ảnh ghép trong lượt mới. |
-| 1.6 Xuất bảng kiểm tra nhãn | G4 chưa duyệt | 08/12/2026 | Workbook mới nhúng ảnh tiền xử lý JPEG, giữ `duong_dan_drive`, thẻ điều kiện ảnh test và hướng dẫn. |
-| 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Chưa làm | | |
+| 1.4 Tiền xử lý | Leader duyệt | 08/12/2026 | Chốt T=5%, m=6% từ lượt `g4_20261208T125634046377Z`. |
+| 1.5 GT jsonl | Leader duyệt | 08/12/2026 | Nhãn `gt_v0` trước kiểm tra H1. G3 đã cho phép chép bản này vào đường dẫn chính. |
+| 1.6 Xuất bảng kiểm tra nhãn | G4 đã duyệt | 08/12/2026 | Workbook ảnh nhúng đã gửi H1. |
+| 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Đang chờ H1 | 08/12/2026 | Hạn 10/12/2026. |
 | 2.1–2.3 Bộ chấm + E0 | Đã xong cục bộ | 08/12/2026 | Bộ chấm trích xuất và khoanh vùng đã qua kiểm thử. Gọi Ultralytics val khi có checkpoint và YAML tương ứng. |
-| 3 Phương pháp A (val) | Chưa làm | | RapidOCR 3.10.1, PP-OCRv5 Latin mobile, ONNX Runtime CPU. |
+| 3 Phương pháp A (val) | Đã chuẩn bị 3.1–3.2 | 08/12/2026 | RapidOCR CPU và luật gán nguyên dòng. Chờ huấn luyện YOLO xong mới chạy val. |
+| 4.1–4.2 Dữ liệu và huấn luyện YOLO | Chờ G2 | 08/12/2026 | `03_B_train.ipynb` tạo bộ train/val, ảnh kiểm tra và chạy thử 1 epoch trước khi người làm chính tự chạy bản đầy đủ. |
 | 4 Phương pháp B (val) | Chưa làm | | imgsz, conf đã chọn: |
 | 5 Phương pháp C (val) | Chưa làm | | tỷ lệ <unk>: ; input size: |
 | 6.1 Khóa v1.0 | Chưa làm | | |
@@ -558,6 +559,8 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 08/12/2026: Bổ sung kiểm tra tỷ lệ pixel mực chữ ngoài tứ giác sau nới lề. Nếu quá T, bỏ nắn phối cảnh với trạng thái `ink_outside` và giữ hiệu chỉnh chiều đã áp dụng. Đo phần diện tích polygon còn trong khung ở các ngưỡng dưới 99%, 90%, 50%. Lưới train gồm T 2/5/10% và lề mỗi phía 0/2/4/6% kích thước giấy. Ưu tiên tỷ lệ nắn cao nhất khi số hộp còn dưới 90% không vượt 0,5%. Nếu không cấu hình nào đạt, chọn ít hộp còn dưới 50% nhất và báo leader. Cố định cấu hình cho val/test. Chờ số đo Colab.
 - 08/12/2026: Drive mount qua VS Code trả ID nội bộ dạng `local-...`, nên workbook bỏ link sinh từ `xattr`. Nhúng JPEG cạnh dài 600 px, chất lượng 80 và giữ đường dẫn văn bản. Lượt mới lưu trong `revisions/` cùng báo cáo và hai ảnh ghép. **CẦN XÁC NHẬN – G4** và chờ xem ảnh. Giữ bản trong `data/` đến khi được duyệt G3.
 - 08/12/2026: Hoàn tất 2.1–2.3 cục bộ khi chờ G4. Bộ chấm xuất ba bảng chính cùng `*_supplemental.csv` cho CER bỏ dấu và khớp mềm SELLER/ADDRESS. Khi mẫu số bằng 0, CER, Exact Match và Receipt Accuracy để trống. Precision, Recall và F1 dùng 0 khi mẫu số bằng 0 để macro F1 vẫn trung bình đủ bốn trường. Kiểm thử bộ chấm và ghép hộp bằng dữ liệu tạo trong thư mục tạm. Đã kiểm tra cách đọc mAP bằng kết quả Ultralytics giả lập. Chưa chạy mAP trên dữ liệu thật.
+- 08/12/2026: Leader duyệt G4, cấu hình T=5%, m=6% và xác nhận bộ chấm đúng mục 8. Workbook đã gửi H1, hạn 10/12/2026. Leader cho phép G3 chỉ với `data/images_pre/`, `data/transforms/`, `data/splits/`, `data/gt/` và `sheets/` từ `revisions/g4_20261208T125634046377Z`. Bản duyệt dùng lại các split gốc nên đối chiếu từng danh sách với thứ tự GT trước khi chép. Nhãn là `gt_v0` cho đến khi H1 kiểm tra. Chứng nhận số tệp và SHA-256 nằm trong `logs/` sau khi chép thành công.
+- 08/12/2026: Kết quả mỗi lần chấm ghi dưới `results/runs/{method}_{split}_{thời_gian}/`. Dành kết quả tổng hợp cuối ở gốc `results/` cho bước 6.3. Đã chuẩn bị luật A dùng nguyên dòng và ghép bù nghiêng bằng quad RapidOCR. Chờ YOLO huấn luyện xong rồi mới chạy val A. **CẦN XÁC NHẬN – G2** cho ô YOLO đầy đủ sau phép thử 20 ảnh. YAML cục bộ trỏ vào `/content/yolo_local`, còn checkpoint và báo cáo ghi lên Drive.
 - 08/12/2026: Thêm chế độ tự chạy ở mục 0, điều 11. Chế độ áp dụng khi người làm chính nói "Tiếp tục theo AGENTS.md" và có tám cổng xác nhận G1–G8.
 - …
 

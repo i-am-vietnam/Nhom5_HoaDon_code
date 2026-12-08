@@ -481,14 +481,14 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 0.1 Môi trường và GitHub | Chưa xác nhận | | |
 | 0.2 Khung repo | Đã tạo | 07/12/2026 | Có cấu trúc thư mục, `.gitignore`, cấu hình Drive và `requirements.txt` tạm. |
 | 0.3 Kết nối Colab và Drive | Đã xác nhận T4 và gắn Drive | 07/12/2026 | Người làm chính xác nhận gắn Drive qua VS Code. Runtime dùng Python 3.13, PyTorch 2.11+cu130, Tesla T4. |
-| 0.4 Kiểm tra thư viện | Đã tạo notebook, chờ chạy trên Colab | 07/12/2026 | `notebooks/00_check_libs.ipynb` xuất phiên bản đã kiểm tra ra Drive. Cần ghi lại kết quả và thiết bị của phương pháp A sau khi chạy. |
+| 0.4 Kiểm tra thư viện | RapidOCR và Donut đã đạt | 08/12/2026 | RapidOCR chạy trên CPU. Chờ chạy lại YOLOv8s và VietOCR trên Colab để chốt `requirements.txt`. |
 | 1.2 Kiểm kê D1–D4 | Chưa làm | | |
 | 1.3 Chia tập | Chưa làm | | số ảnh thực tế train/val/test: |
 | 1.4 Tiền xử lý | Chưa làm | | tỷ lệ nắn thành công: |
 | 1.5 GT jsonl | Chưa làm | | |
 | 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Chưa làm | | |
 | 2.1–2.3 Bộ chấm + E0 | Chưa làm | | |
-| 3 Phương pháp A (val) | Chưa làm | | OCR dùng: PaddleOCR / RapidOCR |
+| 3 Phương pháp A (val) | Chưa làm | | RapidOCR 3.10.1, PP-OCRv5 Latin mobile, ONNX Runtime CPU. |
 | 4 Phương pháp B (val) | Chưa làm | | imgsz, conf đã chọn: |
 | 5 Phương pháp C (val) | Chưa làm | | tỷ lệ <unk>: ; input size: |
 | 6.1 Khóa v1.0 | Chưa làm | | |
@@ -503,6 +503,9 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 07/12/2026: Nhóm chọn đồng bộ code qua GitHub công khai (public). Colab clone repo mà không cần token. Tuyệt đối không commit token, khóa hay dữ liệu.
 - 07/12/2026: Bước 0.4 dùng runtime Python 3.13, PyTorch 2.11+cu130, Tesla T4. Thử PaddleOCR GPU trong 10 phút. Nếu cần, thử RapidOCR với ONNX Runtime trên CPU. Ghi thiết bị thực tế vào bảng độ trễ ở mục 8.5.
 - 07/12/2026: Ở bước 0.4, người làm chính ghi nhận ô cài đặt ghim NumPy 1.26.4 trong khi runtime import được 2.1.3. Notebook kiểm kê metadata và xác minh bản import bằng tiến trình Python mới. Ô cài đặt dùng một lệnh pip chỉ cài wheel cho các gói còn thiếu và giữ PyTorch, CUDA, NumPy hiện có. Phiên bản NumPy chỉ ghi để tham khảo. Chờ kết quả bốn phép thử trên Colab để chốt phiên bản.
+- 08/12/2026: Chốt OCR của phương pháp A là RapidOCR 3.10.1, PP-OCRv5 Latin mobile (phát hiện `ch_PP-OCRv5_det_mobile`), chạy bằng ONNX Runtime trên CPU. Phép thử trên Colab Python 3.13 đã đạt. Ghi CPU khi báo cáo độ trễ. Mô hình Latin nhận dạng mẫu `Tổng tiền thanh toán: 250.000đ` thành `Töng tiên thanh toán: 250.000d`, sai dấu ở ổ→ö, ề→ê và đ→d.
+- 08/12/2026: Donut-base tải thành công trên Colab. Ba câu mẫu có 4/54 token `<unk>` (khoảng 7,4%). Bước 5.2 sẽ đo lại trên toàn bộ chuỗi đích train trước khi quyết định bổ sung token.
+- 08/12/2026: YOLOv8s và VietOCR cần thử lại. Runtime có nhiều gói cùng cung cấp `cv2`. Notebook đưa OpenCV về một bản headless và in chẩn đoán YOLO. VietOCR lấy trọng số từ GitHub Release chính thức v0.3.2 vì máy chủ vocr.vn báo lỗi chứng chỉ TLS.
 - …
 
 ### 13.3. Kết quả val/test (điền khi có)

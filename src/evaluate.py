@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+from datetime import datetime, timezone
 from io import StringIO
 import json
 import math
@@ -13,11 +14,9 @@ from rapidfuzz.distance import Levenshtein
 
 if __package__:
     from .config import DRIVE_ROOT, FIELDS
-    from .prepare_data import write_new
     from .text_utils import clean
 else:
     from config import DRIVE_ROOT, FIELDS
-    from prepare_data import write_new
     from text_utils import clean
 
 
@@ -153,7 +152,15 @@ def write_csv(path, rows):
         writer = csv.DictWriter(target, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-        write_new(path, target.getvalue().encode("utf-8-sig"))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(target.getvalue(), encoding="utf-8-sig", newline="")
+
+
+def make_run_dir(parent, stem):
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    output = parent / f"{stem}_{stamp}"
+    output.mkdir(parents=True, exist_ok=False)
+    return output
 
 
 def main(argv=None):
@@ -163,14 +170,14 @@ def main(argv=None):
     parser.add_argument("--drive-root", type=Path, default=Path(DRIVE_ROOT))
     parser.add_argument("--gt", type=Path, help="Ghi rõ tệp GT nếu ở ngoài data/gt.")
     parser.add_argument("--pred", type=Path, help="Ghi rõ tệp dự đoán nếu ở ngoài preds.")
-    parser.add_argument("--output-dir", type=Path, help="Thư mục báo cáo, mặc định DRIVE_ROOT/results.")
+    parser.add_argument("--output-dir", type=Path, help="Thư mục cha của các lượt, mặc định DRIVE_ROOT/results/runs.")
     args = parser.parse_args(argv)
     stem = f"{args.method}_{args.split}"
     gt = load_jsonl(args.gt or args.drive_root / "data/gt" / f"gt_{args.split}.jsonl")
     pred = load_jsonl(args.pred or args.drive_root / "preds" / f"{stem}.jsonl")
     validate_method(pred, args.method)
     result = evaluate(gt, pred)
-    output = args.output_dir or args.drive_root / "results"
+    output = make_run_dir(args.output_dir or args.drive_root / "results/runs", stem)
     for name, rows in result.items():
         destination = output / f"{stem}_{name}.csv"
         write_csv(destination, [rows] if name == "summary" else rows)

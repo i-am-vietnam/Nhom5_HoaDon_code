@@ -9,10 +9,10 @@ from tempfile import TemporaryDirectory
 
 if __package__:
     from .config import DRIVE_ROOT, FIELDS
-    from .evaluate import load_jsonl, paired_images, precision_recall, validate_method, write_csv
+    from .evaluate import load_jsonl, make_run_dir, paired_images, precision_recall, validate_method, write_csv
 else:
     from config import DRIVE_ROOT, FIELDS
-    from evaluate import load_jsonl, paired_images, precision_recall, validate_method, write_csv
+    from evaluate import load_jsonl, make_run_dir, paired_images, precision_recall, validate_method, write_csv
 
 
 def iou(left, right):
@@ -123,7 +123,7 @@ def main(argv=None):
     summary.update(mean_ap)
     for row in per_field:
         row.update(by_field.get(row["field"], {"ap50": None, "ap50_95": None}))
-    output = args.output_dir or args.drive_root / "results"
+    output = make_run_dir(args.output_dir or args.drive_root / "results/runs", f"{stem}_detection")
     for name, rows in (("summary", [summary]), ("per_field", per_field)):
         destination = output / f"{stem}_detection_{name}.csv"
         write_csv(destination, rows)

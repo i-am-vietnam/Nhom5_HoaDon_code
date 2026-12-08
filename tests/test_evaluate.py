@@ -115,9 +115,11 @@ class EvaluateTest(unittest.TestCase):
             output = root / "reports"
             main(["--method", "A", "--split", "val", "--gt", str(root / "gt.jsonl"),
                   "--pred", str(root / "pred.jsonl"), "--output-dir", str(output)])
-            self.assertEqual({path.name for path in output.iterdir()}, {
+            run, = output.iterdir()
+            self.assertTrue(run.name.startswith("A_val_"))
+            self.assertEqual({path.name for path in run.iterdir()}, {
                 f"A_val_{name}.csv" for name in ("summary", "per_field", "detail", "supplemental")})
-            with (output / "A_val_detail.csv").open(encoding="utf-8-sig", newline="") as stream:
+            with (run / "A_val_detail.csv").open(encoding="utf-8-sig", newline="") as stream:
                 rows = list(csv.DictReader(stream))
             self.assertEqual(len(rows), 4)
             self.assertEqual(rows[0]["gt"], ALL_FIELDS["SELLER"])

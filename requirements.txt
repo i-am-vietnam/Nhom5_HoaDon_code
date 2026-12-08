@@ -1,3 +1,9 @@
-# Chờ kết quả thực tế từ Colab. Ô 7 của notebooks/00_check_libs.ipynb
-# xuất requirements.txt lên Drive sau khi cả bốn phép thử đạt.
-# Dùng bản đã xuất để cập nhật tệp này, kể cả ghi chú cài riêng nếu có.
+# Các phiên bản đã xác nhận trên Colab. Ô 7 xuất danh sách đầy đủ
+# sau khi cả bốn phép thử đạt trong cùng một phiên chạy.
+ultralytics-opencv-headless==8.4.230
+opencv-python-headless==5.0.0.93
+rapidocr==3.10.1
+
+# --no-deps: vietocr==0.3.13
+# Trọng số VietOCR: https://github.com/pbcquoc/vietocr/releases/tag/v0.3.2
+# SHA256: 380512193a8b6cbf6fad80deacdc9b6939d10d473d199892fc6408d13775ea59

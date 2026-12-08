@@ -481,7 +481,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 0.1 Môi trường và GitHub | Chưa xác nhận | | |
 | 0.2 Khung repo | Đã tạo | 07/12/2026 | Có cấu trúc thư mục, `.gitignore`, cấu hình Drive và `requirements.txt` tạm. |
 | 0.3 Kết nối Colab và Drive | Đã xác nhận T4 và gắn Drive | 07/12/2026 | Người làm chính xác nhận gắn Drive qua VS Code. Runtime dùng Python 3.13, PyTorch 2.11+cu130, Tesla T4. |
-| 0.4 Kiểm tra thư viện | RapidOCR và Donut đã đạt | 08/12/2026 | RapidOCR chạy trên CPU. Chờ chạy lại YOLOv8s và VietOCR trên Colab để chốt `requirements.txt`. |
+| 0.4 Kiểm tra thư viện | RapidOCR, YOLOv8s và VietOCR đã đạt | 08/12/2026 | Chờ xác nhận Donut-base tải được bản safetensors trên Colab rồi xuất danh sách phiên bản đầy đủ. |
 | 1.2 Kiểm kê D1–D4 | Chưa làm | | |
 | 1.3 Chia tập | Chưa làm | | số ảnh thực tế train/val/test: |
 | 1.4 Tiền xử lý | Chưa làm | | tỷ lệ nắn thành công: |
@@ -506,6 +506,8 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 08/12/2026: Chốt OCR của phương pháp A là RapidOCR 3.10.1, PP-OCRv5 Latin mobile (phát hiện `ch_PP-OCRv5_det_mobile`), chạy bằng ONNX Runtime trên CPU. Phép thử trên Colab Python 3.13 đã đạt. Ghi CPU khi báo cáo độ trễ. Mô hình Latin nhận dạng mẫu `Tổng tiền thanh toán: 250.000đ` thành `Töng tiên thanh toán: 250.000d`, sai dấu ở ổ→ö, ề→ê và đ→d.
 - 08/12/2026: Donut-base tải thành công trên Colab. Ba câu mẫu có 4/54 token `<unk>` (khoảng 7,4%). Bước 5.2 sẽ đo lại trên toàn bộ chuỗi đích train trước khi quyết định bổ sung token.
 - 08/12/2026: YOLOv8s và VietOCR cần thử lại. Runtime có nhiều gói cùng cung cấp `cv2`. Notebook đưa OpenCV về một bản headless và in chẩn đoán YOLO. VietOCR lấy trọng số từ GitHub Release chính thức v0.3.2 vì máy chủ vocr.vn báo lỗi chứng chỉ TLS.
+- 08/12/2026: Lần chạy lại đạt PP-OCR, YOLOv8s và VietOCR với `ultralytics-opencv-headless==8.4.230` và `opencv-python-headless==5.0.0.93`. Với cùng ảnh mẫu, VietOCR đọc `Tổng tiền thanh toán: 250.000` (mất chữ `đ` cuối), còn RapidOCR đọc `Töng tiên thanh toán: 250.000d`.
+- 08/12/2026: Lần chạy lại Donut-base bị `IndexError` khi đọc checkpoint `.bin` từ bộ nhớ đệm. Notebook chuyển sang `model.safetensors` ở commit chuyển đổi của PR #7 trong kho Hugging Face gốc và đối chiếu kích thước với Hub. Kiểm tra tokenizer cục bộ trên ba câu mẫu cho thấy bốn ký tự tạo token `<unk>` là `ề`, `ử`, `ậ` và `ị`.
 - …
 
 ### 13.3. Kết quả val/test (điền khi có)

@@ -2,10 +2,8 @@
 
 import argparse
 from collections import Counter
-from contextlib import ExitStack
 import json
 from pathlib import Path
-from zipfile import ZipFile
 
 import cv2
 import numpy as np
@@ -216,33 +214,18 @@ def loses_labeled_text(image, boxes, meta):
     return False
 
 
-def restore(data, records, archives):
-    expected = {f"images_pre/{key}" for key in records} | {f"transforms/{key}.json" for key in records}
-    totals = Counter()
-    with ExitStack() as stack:
-        sources = [stack.enter_context(ZipFile(archive)) for archive in archives]
-        entries = [(name, source) for source in sources for name in source.namelist()]
-        if {name for name, _ in entries} != expected or len(entries) != len(expected):
-            raise ValueError("ZIP tiền xử lý không có đúng danh sách 1.155 ảnh và ma trận đã duyệt.")
-        for name, source in entries:
-            content = source.read(name)
-            if name.startswith("transforms/"):
-                meta = json.loads(content)
-                totals[meta["status"]] += 1
-            write_new(data / name, content)
-    print(f"Đã khôi phục ảnh và ma trận từ {len(archives)} tệp ZIP.")
-    return totals
-
-
-def run(root, archive=None):
+def run(root, output_root):
     data = root / "data"
     records = train_records(data / "raw")
     splits = load_splits(data / "splits", records)
-    totals = restore(data, records, archive) if archive else Counter()
+    data = output_root / "data"
+    totals = Counter()
     methods = Counter()
     cropped_train = train_warped = known = axis_correct = upright = side_known = side_upright = 0
-    correction, directions = orientation_policy(splits["train"], records) if not archive else (0, {})
-    for split, ids in (() if archive else splits.items()):
+    correction, directions = orientation_policy(splits["train"], records)
+    write_new(output_root / "logs/preprocess_policy.json",
+              (json.dumps({"source_split": "train", "vertical_rotation": correction}) + "\n").encode())
+    for split, ids in splits.items():
         for image_id in ids:
             row = records[image_id]
             original = read_image(row["path"])
@@ -275,23 +258,23 @@ def run(root, archive=None):
     total = sum(totals.values())
     print(f"Tiền xử lý: {totals['warped']}/{total} nắn thành công ({totals['warped'] / total:.1%}), "
           f"{totals['no_paper']} không tìm được mép.")
-    if not archive:
-        print(f"A | Train: {cropped_train}/{train_warped} ảnh nắn có ít nhất một đỉnh nhãn bị cắt.")
-        print(f"B | Canny={methods['canny']}, HSV đa giác={methods['hsv_polygon']}, "
-              f"HSV hình chữ nhật={methods['hsv_rectangle']}.")
-        def rate(count, count_total):
-            return f"{count}/{count_total} ({count / count_total:.2%})" if count_total else "0/0 (không có mẫu)"
+    print(f"A | Train: {cropped_train}/{train_warped} ảnh nắn có ít nhất một đỉnh nhãn bị cắt.")
+    print(f"B | Canny={methods['canny']}, HSV đa giác={methods['hsv_polygon']}, "
+          f"HSV hình chữ nhật={methods['hsv_rectangle']}.")
 
-        print(f"C | Độ chính xác train theo chẩn đoán nhãn: đúng trục {rate(axis_correct, known)}, "
-              f"đúng chiều 0° {rate(upright, known)}, sửa đúng ảnh 90°/270° {rate(side_upright, side_known)}.")
+    def rate(count, count_total):
+        return f"{count}/{count_total} ({count / count_total:.2%})" if count_total else "0/0 (không có mẫu)"
+
+    print(f"C | Độ chính xác train theo chẩn đoán nhãn: đúng trục {rate(axis_correct, known)}, "
+          f"đúng chiều 0° {rate(upright, known)}, sửa đúng ảnh 90°/270° {rate(side_upright, side_known)}.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--drive-root", type=Path, default=Path(DRIVE_ROOT))
-    parser.add_argument("--restore-zip", type=Path, nargs="+", help="Dùng gói ảnh và ma trận đã kiểm thử thay vì tính lại.")
+    parser.add_argument("--output-root", type=Path, required=True, help="Thư mục mới lưu ảnh, ma trận và chính sách xử lý.")
     args = parser.parse_args()
-    run(args.drive_root, args.restore_zip)
+    run(args.drive_root, args.output_root)
 
 
 if __name__ == "__main__":

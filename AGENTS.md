@@ -508,7 +508,8 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | Bước | Trạng thái | Ngày | Ghi chú / kết quả |
 |---|---|---|---|
 | 0.1–0.4 Môi trường | Đã xong | 08/12/2026 | VS Code + Colab T4, Drive gắn được, đồng bộ GitHub công khai. Cả bốn phép thử đạt với Python 3.13.16, PyTorch 2.11.0+cu130, RapidOCR CPU, OpenCV headless, VietOCR cài riêng và Donut safetensors. Đã lưu phiên bản vào hai tệp requirements. |
-| 1.2 Kiểm kê D1–D4 | Chưa làm | | |
+| 1.1 Tải MC-OCR | Đã chuẩn bị notebook | 08/12/2026 | `01_data.ipynb` tải ZIP nhóm vào `data/raw/` nếu cần và giữ các tệp đã có. Chờ chạy trên Colab. |
+| 1.2 Kiểm kê D1–D4 | Đã kiểm thử cục bộ, chờ G1 | 08/12/2026 | `src/prepare_data.py --inspect` xuất `logs/inspect_report.md`. Chưa có số liệu từ ZIP thực tế. |
 | 1.3 Chia tập | Chưa làm | | số ảnh thực tế train/val/test: |
 | 1.4 Tiền xử lý | Chưa làm | | tỷ lệ nắn thành công: |
 | 1.5 GT jsonl | Chưa làm | | |
@@ -535,6 +536,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 08/12/2026: Lần chạy lại đạt PP-OCR, YOLOv8s và VietOCR với `ultralytics-opencv-headless==8.4.230` và `opencv-python-headless==5.0.0.93`. Với cùng ảnh mẫu, VietOCR đọc `Tổng tiền thanh toán: 250.000` (mất chữ `đ` cuối), còn RapidOCR đọc `Töng tiên thanh toán: 250.000d`.
 - 08/12/2026: Lần chạy lại Donut-base bị `IndexError` khi đọc checkpoint `.bin` từ bộ nhớ đệm. Notebook chuyển sang `model.safetensors` ở commit chuyển đổi của PR #7 trong kho Hugging Face gốc và đối chiếu kích thước với Hub. Kiểm tra tokenizer cục bộ trên ba câu mẫu cho thấy bốn ký tự tạo token `<unk>` là `ề`, `ử`, `ậ` và `ị`.
 - 08/12/2026: Người làm chính xác nhận cả bốn phép thử bước 0.4 đạt. Đã đối chiếu danh sách phiên bản xuất từ Drive và tách VietOCR vào `requirements-nodeps.txt`.
+- 08/12/2026: Đã chuẩn bị bước 1.1–1.2 và kiểm thử cục bộ bằng ZIP, CSV và ảnh mẫu. Notebook ghi D1–D4, chất lượng và cặp trùng SHA-256. Cần chạy dữ liệu nhóm trên Colab và gửi kết quả cho leader duyệt ở G1.
 - 08/12/2026: Thêm chế độ tự chạy ở mục 0, điều 11. Chế độ áp dụng khi người làm chính nói "Tiếp tục theo AGENTS.md" và có tám cổng xác nhận G1–G8.
 - …
 

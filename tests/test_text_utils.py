@@ -37,3 +37,16 @@ class JoinLinesTest(unittest.TestCase):
         self.assertEqual(vertical_overlap(0, 20, 15, 25), 0.5)
         self.assertEqual(vertical_overlap(0, 10, 11, 21), 0)
         self.assertIsNone(join_lines([]))
+
+    def test_optional_quads_align_centers(self):
+        items = [
+            {"text": "trái", "bbox": [10, 46, 20, 60]},
+            {"text": "phải", "bbox": [70, 22, 80, 36]},
+        ]
+        quads = [
+            [[20, 46], [20, 56], [10, 60], [10, 50]],
+            [[80, 22], [80, 32], [70, 36], [70, 26]],
+        ]
+        self.assertEqual(join_lines(items), "phải trái")
+        self.assertEqual(join_lines(items, quad=quads, image_center=(50, 50)), "trái phải")
+        self.assertEqual(join_lines(items, quad=[None, None]), "phải trái")

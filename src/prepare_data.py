@@ -10,6 +10,7 @@ from itertools import combinations
 import json
 import math
 from pathlib import Path, PurePosixPath
+import random
 import re
 import shutil
 import statistics
@@ -20,11 +21,11 @@ from zipfile import ZipFile, is_zipfile
 from PIL import Image, ImageOps
 
 if __package__:
-    from .config import FIELDS, LOGS_DIR, RAW_DIR
-    from .text_utils import clean, order_lines, vertical_overlap
+    from .config import FIELDS, LOGS_DIR, RAW_DIR, SEED, SPLITS_DIR
+    from .text_utils import clean, join_lines, order_lines, vertical_overlap
 else:
-    from config import FIELDS, LOGS_DIR, RAW_DIR
-    from text_utils import clean, order_lines, vertical_overlap
+    from config import FIELDS, LOGS_DIR, RAW_DIR, SEED, SPLITS_DIR
+    from text_utils import clean, join_lines, order_lines, vertical_overlap
 
 FILE_ID = "1LDUktQgnWdq-tAYOdlWRCuB21qeqBrji"
 ARCHIVE_SIZE = 2_271_709_772
@@ -40,6 +41,8 @@ AMOUNT_ONLY = re.compile(r"^[\s:=-]*[+-]?\s*\d(?:[\d\s.,]*\d)?\s*(?:vnd|vnđ|đ|
 TIME = re.compile(r"(?<!\d)(?:[01]?\d|2[0-3])\s*:\s*[0-5]\d(?!\d)")
 DATE_WORDS = re.compile(r"\b(?:ngay|gio)\b")
 TOTAL_GROUPS = ("Tách dòng từ khóa và số", "Cùng dòng từ khóa và số", "Chỉ có số", "Khác")
+SPLITS = ("train", "val", "test")
+QUALITY_BINS = ("<0.5", "0.5–<0.7", "0.7–<0.8", "≥0.8", "thiếu")
 
 
 def copy_new(source, target):
@@ -48,12 +51,16 @@ def copy_new(source, target):
         shutil.copyfileobj(source, handle)
 
 
-def extract_zip(archive, raw):
+def extract_zip(archive, raw, *, train_only=False):
     root = raw.resolve()
     with ZipFile(archive) as zipped:
         entries = {}
         for member in zipped.infolist():
             parts = PurePosixPath(member.filename.replace("\\", "/"))
+            if train_only and parts != PurePosixPath(TRAIN_CSV.as_posix()) and not parts.is_relative_to(
+                PurePosixPath(TRAIN_IMAGES.as_posix())
+            ):
+                continue
             if parts.is_absolute() or ".." in parts.parts or any(":" in part for part in parts.parts):
                 raise ValueError(f"Đường dẫn ZIP không hợp lệ: {member.filename}")
             target = (root / parts).resolve()
@@ -75,11 +82,17 @@ def extract_zip(archive, raw):
     print(f"ZIP: giải nén {copied} tệp mới, giữ {len(entries) - copied} tệp đã có.")
 
 
-def download_data(raw):
+def download_data(raw, *, train_only=False):
     raw.mkdir(parents=True, exist_ok=True)
     archive = raw / "archive.zip"
+    if train_only and (raw / TRAIN_CSV).is_file() and sum(
+        path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
+        for path in (raw / TRAIN_IMAGES).rglob("*")
+    ) == TRAIN_COUNT:
+        print("Đã có CSV và đủ ảnh train gốc.")
+        return
     if not archive.exists():
-        if any(raw.rglob("mcocr*df.csv")) and any(
+        if not train_only and any(raw.rglob("mcocr*df.csv")) and any(
             file.is_file() and file.suffix.lower() in IMAGE_EXTENSIONS for file in raw.rglob("*")
         ):
             print("Đã có CSV và ảnh MC-OCR trong raw. Bỏ qua tải.")
@@ -98,7 +111,7 @@ def download_data(raw):
         print(f"Dùng tệp đã có: {archive}")
     if not is_zipfile(archive):
         raise ValueError(f"CẦN XÁC NHẬN – G3: ZIP hiện có không đọc được: {archive}")
-    extract_zip(archive, raw)
+    extract_zip(archive, raw, train_only=train_only)
 
 
 def canonical(label):
@@ -200,6 +213,92 @@ def train_records(raw):
     if len(result) != TRAIN_COUNT or len({row["path"] for row in result.values()}) != TRAIN_COUNT:
         raise ValueError(f"Cần {TRAIN_COUNT} ảnh train gốc duy nhất; CSV có {len(result)} ID.")
     return result
+
+
+def fields_for(boxes, *, deskew=False, image_center=None):
+    result = {}
+    for field in FIELDS:
+        items = [box for box in boxes if box["label"] == field]
+        quads = [box.get("polygon") for box in items] if deskew else None
+        result[field] = join_lines(items, quad=quads, image_center=image_center)
+    return result
+
+
+def quality_bin(value):
+    return QUALITY_BINS[-1] if value is None else QUALITY_BINS[sum(value >= x for x in (0.5, 0.7, 0.8))]
+
+
+def duplicate_groups(records):
+    parent = {key: key for key in records}
+
+    def root(key):
+        while key != parent[key]:
+            parent[key] = parent[parent[key]]
+            key = parent[key]
+        return key
+
+    hashes, contents = {}, {}
+    for image_id, row in records.items():
+        with row["path"].open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        parent[root(image_id)] = root(hashes.setdefault(digest, image_id))
+        fields = fields_for(row["boxes"])
+        key = tuple(clean(fields[field]) for field in ("SELLER", "TIMESTAMP", "TOTAL_COST"))
+        if all(key):
+            parent[root(image_id)] = root(contents.setdefault(key, image_id))
+    grouped = defaultdict(list)
+    for key in sorted(records):
+        grouped[root(key)].append(key)
+    return list(grouped.values())
+
+
+def split_groups(groups, strata, seed):
+    groups = list(groups)
+    random.Random(seed).shuffle(groups)
+    groups.sort(key=len, reverse=True)
+    fractions = dict(zip(SPLITS, (0.8, 0.1, 0.1), strict=True))
+    total = Counter(strata.values())
+    counts = {split: Counter() for split in SPLITS}
+    ids = {split: [] for split in SPLITS}
+    for group in groups:
+        profile = Counter(strata[key] for key in group)
+
+        def score(split):
+            target = len(strata) * fractions[split]
+            size = len(group)
+            cost = (2 * (len(ids[split]) - target) * size + size ** 2) / max(target, 1)
+            for quality, n in profile.items():
+                expected = total[quality] * fractions[split]
+                cost += (2 * (counts[split][quality] - expected) * n + n ** 2) / max(expected, 1)
+            return cost
+
+        split = min(SPLITS, key=score)
+        ids[split].extend(group)
+        counts[split].update(profile)
+    return ids, counts
+
+
+def write_splits(raw, output):
+    records = train_records(raw)
+    groups = duplicate_groups(records)
+    strata = {key: quality_bin(row["quality"]) for key, row in records.items()}
+    splits, counts = split_groups(groups, strata, SEED)
+    assignment = {key: split for split, ids in splits.items() for key in ids}
+    leaking = sum(len({assignment[key] for key in group}) > 1 for group in groups)
+    if leaking or len(assignment) != len(records) or any(not ids for ids in splits.values()):
+        raise RuntimeError(f"Chia tập không hợp lệ. Nhóm bị tách: {leaking}.")
+    for split, ids in splits.items():
+        write_new(output / f"{split}.txt", ("\n".join(sorted(ids)) + "\n").encode())
+        print(f"{split}: {len(ids)} ảnh | " + ", ".join(f"{key}={counts[split][key]}" for key in QUALITY_BINS))
+    print(f"Seed {SEED}, nhóm trùng liên thông: {sum(len(group) > 1 for group in groups)}, nhóm bị tách: {leaking}")
+
+
+def load_splits(path, records):
+    splits = {split: (path / f"{split}.txt").read_text(encoding="utf-8").splitlines() for split in SPLITS}
+    ids = [key for group in splits.values() for key in group]
+    if set(ids) != set(records) or len(ids) != len(records):
+        raise ValueError("Danh sách chia tập thiếu, lặp hoặc có ảnh ngoài nguồn train được duyệt.")
+    return splits
 
 
 def audit_overlap(raw, logs):
@@ -569,19 +668,24 @@ def inspect_data(raw, logs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--download", action="store_true", help="Tải ZIP nhóm nếu cần và giải nén an toàn.")
+    parser.add_argument("--train-only", action="store_true", help="Khi tải, chỉ trích xuất CSV và ảnh train gốc.")
     parser.add_argument("--inspect", action="store_true", help="Ghi báo cáo D1–D4.")
     parser.add_argument("--audit-overlap", action="store_true", help="Đo vùng chồng lấn mơ hồ trên train cho G6.")
+    parser.add_argument("--split", action="store_true", help="Chia ảnh train gốc theo nhóm và tầng chất lượng.")
     parser.add_argument("--raw-dir", type=Path, default=Path(RAW_DIR))
     parser.add_argument("--logs-dir", type=Path, default=Path(LOGS_DIR))
+    parser.add_argument("--splits-dir", type=Path, default=Path(SPLITS_DIR))
     args = parser.parse_args()
-    if not (args.download or args.inspect or args.audit_overlap):
-        parser.error("Cần --download, --inspect hoặc --audit-overlap.")
+    if not (args.download or args.inspect or args.audit_overlap or args.split):
+        parser.error("Cần --download, --inspect, --audit-overlap hoặc --split.")
     if args.download:
-        download_data(args.raw_dir)
+        download_data(args.raw_dir, train_only=args.train_only)
     if args.inspect:
         inspect_data(args.raw_dir, args.logs_dir)
     if args.audit_overlap:
         audit_overlap(args.raw_dir, args.logs_dir)
+    if args.split:
+        write_splits(args.raw_dir, args.splits_dir)
 
 
 if __name__ == "__main__":

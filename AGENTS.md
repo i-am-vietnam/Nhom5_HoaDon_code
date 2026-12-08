@@ -148,7 +148,7 @@ Kết quả trích xuất: SELLER, ADDRESS, TIMESTAMP, TOTAL_COST → JSON / CSV
 
 ### 3.3. Nhãn chuẩn của một trường (ground truth)
 - Hai hộp cùng hàng khi phần chồng lấn dọc đạt ít nhất **50% chiều cao của hộp thấp hơn**. Nhóm hàng, sắp hàng theo y, sắp hộp trong từng hàng theo x rồi nối bằng **một dấu cách**. Dùng chung `src/text_utils.py: join_lines(items, quad=..., image_center=...)` cho nhãn chuẩn (GT), phương pháp A và B.
-- Theo quyết định G6 ở mục 13.2, GT dùng polygon nhãn đã biến đổi và A dùng tứ giác RapidOCR của chính dự đoán. Với mỗi trường, lấy trung vị góc cạnh trên (đỉnh 0→1) và xoay tâm hộp ngược góc đó quanh tâm ảnh trước khi nhóm hàng. B dùng hộp YOLO với góc 0. Áp dụng cùng quy tắc cho mọi ảnh.
+- Quyết định cập nhật ở mục 13.2 chọn giữa trục ngang và bù nghiêng theo thống kê TOTAL_COST trên train. Khi chọn bù nghiêng, GT dùng polygon nhãn đã biến đổi và A dùng tứ giác RapidOCR của chính dự đoán. Lấy trung vị góc cạnh trên đã chuẩn hóa vào [-45°, 45°] rồi xoay tâm hộp ngược góc đó quanh tâm ảnh. B dùng hộp YOLO với góc 0. Áp dụng cùng quy tắc cho mọi ảnh.
 - Nếu trường không có dòng nào → giá trị `null` (trường vắng mặt).
 
 ---
@@ -304,7 +304,7 @@ Ký hiệu người làm: **[C]** = người làm chính (code), **[H1]**, **[H2
 - 1.1 [C] Tải và giải nén dữ liệu vào `data/raw/`.
 - 1.2 [C] `prepare_data.py --inspect`: kiểm tra D1–D4 (mục 3.1), in thống kê số ảnh, số dòng mỗi trường, ảnh lỗi, 5 ví dụ nhãn mỗi trường. Ghi kết luận vào mục 13.
 - 1.3 [C] Chia tập (mục 3.2), xuất `splits/*.txt`.
-- 1.4 [C] `preprocess.py`: sửa chiều EXIF; tìm mép giấy (Canny + contour + approxPolyDP 4 đỉnh, diện tích ≥ 30% ảnh) → nắn phối cảnh; nếu thất bại giữ ảnh gốc (ma trận đơn vị). Lưu ảnh và ma trận. Ghi tỷ lệ ảnh nắn thành công.
+- 1.4 [C] `preprocess.py`: hiệu chỉnh chiều bằng tín hiệu ảnh theo chính sách đã chốt từ train. Tìm mép giấy bằng Canny, rồi thử mặt nạ HSV nếu cần. Nắn tứ giác thỏa điều kiện hình học ở mục 13.2 hoặc giữ ảnh sau hiệu chỉnh chiều. Lưu ảnh, ma trận hợp thành và tỷ lệ nắn. Polygon nhãn chỉ dùng chẩn đoán trên train sau khi xử lý.
 - 1.5 [C] Tạo `gt_{split}.jsonl` (bbox đã biến đổi theo ma trận, giá trị trường ghép theo mục 3.3).
 - 1.6 [C] Xuất sheet kiểm tra nhãn cho val + test (cột: image_id, link ảnh, 4 trường GT) → `sheets/kiem_tra_nhan.xlsx`.
 - 1.7 [H1] Kiểm tra nhãn val + test (mục 10.1), đánh dấu lỗi. [C] sửa lỗi rõ ràng, ghi phiên bản nhãn `gt_v1`. **Sau mốc này không sửa nhãn test nữa** (nếu buộc phải sửa thì chấm lại cả A, B, C).
@@ -513,9 +513,9 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 1.1 Tải MC-OCR | Đã xong | 08/12/2026 | ZIP nhóm đã giải nén trên Drive; danh mục ZIP xác nhận 54.402 ảnh trong 13 thư mục. |
 | 1.2 Kiểm kê D1–D4 | G1 đã duyệt | 08/12/2026 | Ghép 1.155/1.155 ảnh train. Quyết định Q1–Q5 ở mục 13.2. |
 | 1.3 Chia tập | Đã xong | 08/12/2026 | Train/val/test: 924/116/115 ảnh. Cả 31 nhóm trùng nằm trọn trong từng tập. |
-| 1.4 Tiền xử lý | Đã chạy, chờ giải nén trên Colab | 08/12/2026 | Nắn 219/1.155 ảnh (19,0%). 9 ảnh bị chặn theo điều kiện 95%, 927 ảnh không tìm được mép. Chạy `01_prepare.ipynb` để giải nén ảnh và ma trận đã kiểm tra từ bốn ZIP trong `cache/`. |
-| 1.5 GT jsonl | Đã xong, chờ leader xem ảnh | 08/12/2026 | GT train/val/test và ảnh ghép `results/check_gt/check_gt_train_seed42.jpg` đã có trên Drive. |
-| 1.6 Xuất bảng kiểm tra nhãn | Chờ G4 | 08/12/2026 | `sheets/kiem_tra_nhan.xlsx` có 231 ảnh val và test, dùng đường dẫn Drive cho cột `link_anh`. Chờ người làm chính gửi H1. |
+| 1.4 Tiền xử lý | Chờ chạy lại trên Colab | 08/12/2026 | Bỏ điều kiện giữ nhãn 95%. Dùng hình học ảnh, Canny/HSV và hiệu chỉnh chiều theo chính sách từ train. |
+| 1.5 GT jsonl | Chờ chạy lại và leader xem ảnh | 08/12/2026 | Chạy `01_prepare.ipynb` để đo lại cách ghép trên train và tạo GT cùng hai ảnh ghép mới. |
+| 1.6 Xuất bảng kiểm tra nhãn | G4 chưa duyệt | 08/12/2026 | Xuất sau bước E, dùng link ảnh tiền xử lý lấy từ ID Drive, thêm thẻ điều kiện ảnh test và hướng dẫn. |
 | 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Chưa làm | | |
 | 2.1–2.3 Bộ chấm + E0 | Chưa làm | | |
 | 3 Phương pháp A (val) | Chưa làm | | RapidOCR 3.10.1, PP-OCRv5 Latin mobile, ONNX Runtime CPU. |
@@ -550,6 +550,10 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 08/12/2026: Đo bổ sung Q2 theo chỉ đạo của leader. Có 152/1.155 ảnh train (13,16%) có ít nhất một cặp hộp cùng trường chồng lấn dọc từ 20% đến 50%. Ba kiểm tra ghép dòng đạt theo yêu cầu cập nhật. **CẦN XÁC NHẬN – G6** vì vượt 3%, dừng trước bước 1.3 và chờ leader quyết định. Báo cáo năm ví dụ ở `logs/overlap_audit_g6_20261208.md`.
 - 08/12/2026: Leader duyệt G6 và thay phép đo trên bằng tỷ lệ ảnh có ít nhất một trường đổi chuỗi khi so sánh trục ngang với bù nghiêng trên tọa độ sau bước 1.4. Phép đo trên train có 42/924 ảnh (4,55%), vượt ngưỡng 3%, nên chốt bù nghiêng cho GT và A, góc 0 cho B theo mục 3.3. GT dùng polygon nhãn, A dùng tứ giác RapidOCR và B dùng hộp YOLO của dự đoán. Sau khi chốt theo train, phép đo mô tả trên đủ 1.155 ảnh có 50 ảnh đổi chuỗi (4,33%). `crgek` theo phương án b cho chuỗi `Ngày: 06.04.2019 12.16 Giờ vào: 12.16 Giờ ra:`. Giữ quy tắc chung cho mọi ảnh. Năm ví dụ và chính sách đã chốt lưu trong `logs/join_compare_train.md` và `logs/join_policy.json`.
 - 08/12/2026: Với bốn khoảng quality ở Q5, train có 116/347/313/148 ảnh, val có 15/43/39/19 và test có 15/43/39/18. Kiểm tra không có nhóm trùng bị tách. Ảnh kiểm tra trực quan gồm 12 ảnh train theo seed 42, trong đó 4 ảnh nắn thành công và 2 ảnh bị chặn. **CẦN XÁC NHẬN – G4** để gửi bảng kiểm tra cho H1 và chờ leader xem ảnh ghép.
+- 08/12/2026: Leader chưa duyệt G4. Điều kiện giữ ≥95% đỉnh nhãn đã làm rò rỉ nhãn vào quyết định nắn và được bỏ. Quyết định cho từng ảnh chỉ dùng pixel và hình học ảnh. Tứ giác phải lồi, chiếm 30%–98% diện tích ảnh, có góc trong 60°–120° và tỷ lệ cạnh hợp lý. Thử Canny trước, dùng HSV và hình thái học khi Canny thất bại. Polygon nhãn chỉ dùng trên train để đếm ảnh bị cắt chữ sau nắn và để chẩn đoán chiều gốc.
+- 08/12/2026: Chẩn đoán chiều trên train dùng trục cạnh dài của polygon và hướng bố cục SELLER→TOTAL_COST để phân biệt 0°/180° và 90°/270°. Báo riêng ca mơ hồ. Nếu tỷ lệ lệch chiều đạt 1%, thuật toán ảnh dùng thành phần chữ sau nhị phân hóa để nhận trục dọc, xoay 90° theo chiều đã chọn trên train rồi mới nắn. Thống kê 180° để leader xem. Chính sách dùng chung được lưu tại `logs/preprocess_policy.json` của lượt chạy.
+- 08/12/2026: Thay tiêu chí G6 cũ bằng số chuỗi bắt đầu bằng chữ số trên train ở các ảnh TOTAL_COST có dòng từ khóa và dòng số riêng. Chọn bù nghiêng khi giảm số chuỗi bắt đầu bằng số ít nhất 1 điểm phần trăm, còn lại dùng trục ngang. Ghi hai số đếm, năm ví dụ và kết quả `aqosh`, `crgek`, `dnwxv` vào `logs/join_compare_train.md`. Chính sách của lần chạy mới lưu tại `logs/join_policy.json`. Chờ kết quả Colab để ghi con số chính thức vào mục 13.2.
+- 08/12/2026: `01_prepare.ipynb` tính lại trên Colab vào thư mục mới `DRIVE_ROOT/revisions/g4_<thời điểm>/`, giữ các tệp cũ và danh sách chia tập đã duyệt. Workbook xuất sau hai ảnh ghép. **CẦN XÁC NHẬN – G4** sau khi có `BAO CAO` và leader xem hai ảnh ghép mới.
 - 08/12/2026: Thêm chế độ tự chạy ở mục 0, điều 11. Chế độ áp dụng khi người làm chính nói "Tiếp tục theo AGENTS.md" và có tám cổng xác nhận G1–G8.
 - …
 

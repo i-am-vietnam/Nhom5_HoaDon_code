@@ -74,29 +74,30 @@ def find_paper(image):
         return corners, "canny"
 
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-    brightness = int(np.clip(np.percentile(hsv[::4, ::4, 2], 60), 130, 205))
-    paper = cv2.inRange(hsv, (0, 0, brightness), (179, 80, 255))
+    brightness = int(np.clip(np.percentile(hsv[::4, ::4, 2], 60), 140, 180))
     size = max(3, (min(height, width) // 65) | 1)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
-    paper = cv2.morphologyEx(paper, cv2.MORPH_CLOSE, kernel)
-    paper = cv2.morphologyEx(paper, cv2.MORPH_OPEN, kernel)
-    contours, _ = cv2.findContours(paper, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if not contours:
-        return None, None
-    contour = max(contours, key=cv2.contourArea)
-    hull = cv2.convexHull(contour)
-    perimeter = cv2.arcLength(hull, True)
-    for epsilon in (0.02, 0.035, 0.05):
-        approx = cv2.approxPolyDP(hull, epsilon * perimeter, True)
-        if len(approx) == 4 and cv2.contourArea(contour) >= 0.75 * cv2.contourArea(approx):
-            quad = paper_quad(approx, area)
-            if quad is not None:
-                return quad, "hsv_polygon"
-    rectangle = cv2.boxPoints(cv2.minAreaRect(contour))
-    if cv2.contourArea(contour) >= 0.82 * cv2.contourArea(rectangle):
-        quad = paper_quad(rectangle, area)
-        if quad is not None and np.all(quad >= -1) and np.all(quad <= (width, height)):
-            return quad, "hsv_rectangle"
+    for value in dict.fromkeys((brightness, 160, 180)):
+        paper = cv2.inRange(hsv, (0, 0, value), (179, 80, 255))
+        paper = cv2.morphologyEx(paper, cv2.MORPH_CLOSE, kernel)
+        paper = cv2.morphologyEx(paper, cv2.MORPH_OPEN, kernel)
+        contours, _ = cv2.findContours(paper, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not contours:
+            continue
+        contour = max(contours, key=cv2.contourArea)
+        hull = cv2.convexHull(contour)
+        perimeter = cv2.arcLength(hull, True)
+        for epsilon in (0.02, 0.035, 0.05):
+            approx = cv2.approxPolyDP(hull, epsilon * perimeter, True)
+            if len(approx) == 4 and cv2.contourArea(contour) >= 0.75 * cv2.contourArea(approx):
+                quad = paper_quad(approx, area)
+                if quad is not None:
+                    return quad, "hsv_polygon"
+        rectangle = cv2.boxPoints(cv2.minAreaRect(contour))
+        if cv2.contourArea(contour) >= 0.82 * cv2.contourArea(rectangle):
+            quad = paper_quad(rectangle, area)
+            if quad is not None and np.all(quad >= -1) and np.all(quad <= (width, height)):
+                return quad, "hsv_rectangle"
     return None, None
 
 
@@ -104,12 +105,22 @@ def text_is_vertical(image):
     """Ước lượng trục dòng chữ bằng các thành phần mực nối theo hai hướng."""
     height, width = image.shape[:2]
     scale = min(1.0, 720 / max(height, width))
-    gray = cv2.resize(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), None, fx=scale, fy=scale,
-                      interpolation=cv2.INTER_AREA)
+    reduced = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    gray = cv2.cvtColor(reduced, cv2.COLOR_BGR2GRAY)
     if min(gray.shape) < 31:
         return False
     ink = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
                                 cv2.THRESH_BINARY_INV, 31, 12)
+    # Bỏ họa tiết nền khi có một vùng giấy sáng chiếm diện tích đáng kể.
+    hsv = cv2.cvtColor(reduced, cv2.COLOR_BGR2HSV)
+    value = int(np.clip(np.median(hsv[::4, ::4, 2]), 105, 160))
+    support = cv2.inRange(hsv, (0, 0, value), (179, 95, 255))
+    size = max(5, (min(gray.shape) // 35) | 1)
+    neighborhood = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+    support = cv2.morphologyEx(support, cv2.MORPH_CLOSE, neighborhood)
+    support = cv2.erode(support, neighborhood)
+    if cv2.countNonZero(support) >= 0.10 * support.size:
+        ink = cv2.bitwise_and(ink, support)
 
     def horizontal_score(mask):
         h, w = mask.shape
@@ -258,7 +269,8 @@ def run(root, output_root):
     total = sum(totals.values())
     print(f"Tiền xử lý: {totals['warped']}/{total} nắn thành công ({totals['warped'] / total:.1%}), "
           f"{totals['no_paper']} không tìm được mép.")
-    print(f"A | Train: {cropped_train}/{train_warped} ảnh nắn có ít nhất một đỉnh nhãn bị cắt.")
+    print(f"A | Train: nắn {train_warped}/{len(splits['train'])} ảnh. "
+          f"{cropped_train}/{train_warped} ảnh nắn có ít nhất một đỉnh nhãn bị cắt.")
     print(f"B | Canny={methods['canny']}, HSV đa giác={methods['hsv_polygon']}, "
           f"HSV hình chữ nhật={methods['hsv_rectangle']}.")
 

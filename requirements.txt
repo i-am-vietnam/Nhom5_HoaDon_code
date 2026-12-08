@@ -16,6 +16,7 @@ lmdb==3.0.0
 matplotlib==3.10.0
 nvidia-ml-py==13.615.71
 onnxruntime==1.32.0
+openpyxl==3.1.5
 opencv-python-headless==5.0.0.93
 pandas==2.2.3
 Pillow==11.3.0

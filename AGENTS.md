@@ -147,7 +147,7 @@ Kết quả trích xuất: SELLER, ADDRESS, TIMESTAMP, TOTAL_COST → JSON / CSV
 - Phân tầng (stratify) theo `anno_image_quality` nếu có.
 
 ### 3.3. Nhãn chuẩn của một trường (ground truth)
-- Lấy tất cả dòng có cùng nhãn, **sắp theo tọa độ** (y tâm hộp tăng dần; cùng hàng thì x tăng dần), nối bằng **một dấu cách**.
+- Hai hộp cùng hàng khi phần chồng lấn dọc đạt ít nhất **50% chiều cao của hộp thấp hơn**. Nhóm hàng, sắp hàng theo y, sắp hộp trong từng hàng theo x rồi nối bằng **một dấu cách**. Dùng chung `src/text_utils.py: join_lines(items)` cho nhãn chuẩn (GT), phương pháp A và B.
 - Nếu trường không có dòng nào → giá trị `null` (trường vắng mặt).
 
 ---
@@ -510,8 +510,8 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 |---|---|---|---|
 | 0.1–0.4 Môi trường | Đã xong | 08/12/2026 | VS Code + Colab T4, Drive gắn được, đồng bộ GitHub công khai. Cả bốn phép thử đạt với Python 3.13.16, PyTorch 2.11.0+cu130, RapidOCR CPU, OpenCV headless, VietOCR cài riêng và Donut safetensors. Đã lưu phiên bản vào hai tệp requirements. |
 | 1.1 Tải MC-OCR | Đã xong | 08/12/2026 | ZIP nhóm đã giải nén trên Drive; danh mục ZIP xác nhận 54.402 ảnh trong 13 thư mục. |
-| 1.2 Kiểm kê D1–D4 | Đã chạy lại dữ liệu thật, chờ G1 | 08/12/2026 | Ghép 1.155/1.155 ảnh train. Báo cáo `logs/inspect_report_g1_20261208.md` chờ leader duyệt. |
-| 1.3 Chia tập | Chưa làm | | số ảnh thực tế train/val/test: |
+| 1.2 Kiểm kê D1–D4 | G1 đã duyệt | 08/12/2026 | Ghép 1.155/1.155 ảnh train. Quyết định Q1–Q5 ở mục 13.2. |
+| 1.3 Chia tập | Chờ G6 | 08/12/2026 | Đo vùng mơ hồ của Q2 trên dữ liệu thật: 152/1.155 ảnh (13,16%), vượt ngưỡng 3%. |
 | 1.4 Tiền xử lý | Chưa làm | | tỷ lệ nắn thành công: |
 | 1.5 GT jsonl | Chưa làm | | |
 | 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Chưa làm | | |
@@ -539,6 +539,13 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 08/12/2026: Người làm chính xác nhận cả bốn phép thử bước 0.4 đạt. Đã đối chiếu danh sách phiên bản xuất từ Drive và tách VietOCR vào `requirements-nodeps.txt`.
 - 08/12/2026: Đã chuẩn bị bước 1.1–1.2 và kiểm thử cục bộ bằng ZIP, CSV và ảnh mẫu. Notebook ghi D1–D4, chất lượng và cặp trùng SHA-256. Cần chạy dữ liệu nhóm trên Colab và gửi kết quả cho leader duyệt ở G1.
 - 08/12/2026: Chạy lại G1 trên ZIP thật. Mã cũ gặp 9–10 ảnh cùng basename cho mỗi ID do các bản dẫn xuất. Sau khi giới hạn theo thư mục train gốc, ghép 1.155/1.155 ảnh, còn 53.247 ảnh ngoài tập train. Ghi nhận 1 lệch lớp `TOTAL_TOTAL_COST`, 0 ảnh train có EXIF Orientation khác 1, 31 nhóm trùng SHA-256 và 13 nhóm trùng nội dung. TOTAL_COST có 880 ảnh tách dòng, 12 cùng dòng, 17 chỉ số và 246 ảnh nhóm khác. Chờ G1 duyệt trước khi chia tập.
+- 08/12/2026: Leader duyệt G1 với Q1–Q5.
+  - Q1. Chỉ dùng `train_images/train_images` và `mcocr_train_df.csv`. Cấm dùng các thư mục sản phẩm của lời giải đội khác trong raw, gồm `data0.7`, `data0_or_180`, `rotation_corrector*`, `text_detector`, `kie_data`, `preprocessor`, `text_recognition_mcocr_data`. 391 ảnh `val_images` không nhãn chỉ dùng để demo.
+  - Q2. Leader duyệt mục 3.3 với ngưỡng chồng lấn dọc 50%, nhóm hàng rồi sắp y và x. Dùng chung `join_lines` cho GT/A/B. Leader xác nhận giữ 50% khi đo, không tạo ngoại lệ theo ảnh. Ca `crgek` kiểm tra tính ổn định; `blbqm` và `aqosh` kiểm tra chuỗi đúng.
+  - Q3. Chuẩn hóa `TOTAL_TOTAL_COST` và `TIMESTAMPS` theo lớp của `category_id`.
+  - Q4. Gộp nhóm liên thông theo SHA-256 và nội dung SELLER + TIMESTAMP + TOTAL_COST sau `clean` mục 8.1. Mỗi nhóm nằm trọn trong một tập.
+  - Q5. Phân tầng theo quality ở bốn khoảng `<0.5`, `[0.5,0.7)`, `[0.7,0.8)`, `≥0.8`.
+- 08/12/2026: Đo bổ sung Q2 theo chỉ đạo của leader. Có 152/1.155 ảnh train (13,16%) có ít nhất một cặp hộp cùng trường chồng lấn dọc từ 20% đến 50%. Ba kiểm tra ghép dòng đạt theo yêu cầu cập nhật. **CẦN XÁC NHẬN – G6** vì vượt 3%, dừng trước bước 1.3 và chờ leader quyết định. Báo cáo năm ví dụ ở `logs/overlap_audit_g6_20261208.md`.
 - 08/12/2026: Thêm chế độ tự chạy ở mục 0, điều 11. Chế độ áp dụng khi người làm chính nói "Tiếp tục theo AGENTS.md" và có tám cổng xác nhận G1–G8.
 - …
 

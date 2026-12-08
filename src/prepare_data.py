@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 import csv
 from datetime import datetime, timezone
 import hashlib
+from itertools import combinations
 import json
 import math
 from pathlib import Path, PurePosixPath
@@ -20,8 +21,10 @@ from PIL import Image, ImageOps
 
 if __package__:
     from .config import FIELDS, LOGS_DIR, RAW_DIR
+    from .text_utils import clean, order_lines, vertical_overlap
 else:
     from config import FIELDS, LOGS_DIR, RAW_DIR
+    from text_utils import clean, order_lines, vertical_overlap
 
 FILE_ID = "1LDUktQgnWdq-tAYOdlWRCuB21qeqBrji"
 ARCHIVE_SIZE = 2_271_709_772
@@ -153,10 +156,84 @@ def find_image(image_id, filenames, stems):
     return (candidates[0], False) if len(candidates) == 1 else (None, bool(candidates))
 
 
-def clean(text):
-    if text is None:
-        return None
-    return " ".join(unicodedata.normalize("NFC", text).split()) or None
+def write_new(path, content):
+    """Cho phép chạy lại với dữ liệu giống hệt, giữ nguyên mọi tệp khác."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with path.open("xb") as stream:
+            stream.write(content)
+    except FileExistsError:
+        if path.read_bytes() != content:
+            raise FileExistsError(f"CẦN XÁC NHẬN – G3: tệp khác nội dung đã có tại {path}") from None
+
+
+def train_records(raw):
+    images = raw / TRAIN_IMAGES
+    filenames, stems = defaultdict(list), defaultdict(list)
+    for path in images.rglob("*"):
+        if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS:
+            filename, stem = image_match_keys(path.name)
+            filenames[filename].append(path)
+            stems[stem].append(path)
+    result = {}
+    with (raw / TRAIN_CSV).open(encoding="utf-8-sig", newline="") as stream:
+        for row in csv.DictReader(stream):
+            image_id = row["img_id"].strip()
+            path, ambiguous = find_image(image_id, filenames, stems)
+            if path is None or image_id in result:
+                raise ValueError(f"ID thiếu file, mơ hồ hoặc lặp: {image_id!r}, ambiguous={ambiguous}")
+            polygons, texts, labels = (polygons_from(row["anno_polygons"]),
+                                       tokens(row["anno_texts"]), tokens(row["anno_labels"]))
+            if not len(polygons) == len(texts) == len(labels) == int(row["anno_num"]):
+                raise ValueError(f"Số polygon, text hoặc lớp không khớp ở {image_id}")
+            boxes = []
+            for polygon, text in zip(polygons, texts, strict=True):
+                label = EXPECTED_LABELS[str(polygon["category_id"])]
+                coords = points(polygon)
+                if not coords:
+                    raise ValueError(f"Thiếu tọa độ polygon của {image_id}, lớp {label}")
+                boxes.append({"label": label, "text": text.strip(), "polygon": coords})
+            quality = float(row["anno_image_quality"]) if row.get("anno_image_quality") else None
+            if quality is not None and not math.isfinite(quality):
+                quality = None
+            result[image_id] = {"path": path, "boxes": boxes, "quality": quality}
+    if len(result) != TRAIN_COUNT or len({row["path"] for row in result.values()}) != TRAIN_COUNT:
+        raise ValueError(f"Cần {TRAIN_COUNT} ảnh train gốc duy nhất; CSV có {len(result)} ID.")
+    return result
+
+
+def audit_overlap(raw, logs):
+    records = train_records(raw)
+    affected = []
+    for image_id, record in records.items():
+        ranges = [(box, min(y for _, y in box["polygon"]), max(y for _, y in box["polygon"]))
+                  for box in record["boxes"]]
+        hits = []
+        for (left, a0, a1), (right, b0, b1) in combinations(ranges, 2):
+            if left["label"] == right["label"]:
+                overlap = vertical_overlap(a0, a1, b0, b1)
+                if 0.20 <= overlap <= 0.50:
+                    hits.append((left, right, overlap))
+        if hits:
+            affected.append((image_id, hits))
+    fraction = len(affected) / len(records)
+    summary = [
+        "=== BAO CAO ===",
+        f"Vùng mơ hồ [20%, 50%]: {len(affected)}/{len(records)} ảnh ({fraction:.2%}).",
+        "Một ảnh được đếm một lần khi có ít nhất một cặp hộp cùng lớp theo category_id.",
+        "Đo trên polygon ảnh train gốc, dùng chiều cao của hộp thấp hơn.",
+        "5 ví dụ (tối đa):",
+    ]
+    for image_id, hits in affected[:5]:
+        left, right, overlap = hits[0]
+        summary.append(f"- {image_id} | {left['label']} | {overlap:.2%} | {left['text']!r} ↔ {right['text']!r}")
+    if fraction > 0.03:
+        summary.append("CẦN XÁC NHẬN – G6: vượt ngưỡng 3%, dừng trước bước 1.3.")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    report = logs / f"overlap_audit_g6_{stamp}.md"
+    write_new(report, ("\n".join(summary) + "\n").encode())
+    print("\n".join(summary))
+    print(f"Báo cáo: {report}")
 
 
 def classify_total(lines):
@@ -269,13 +346,8 @@ def inspect_data(raw, logs):
                     if field not in FIELDS or not text.strip():
                         continue
                     coords = points(polygons[index]) if index < len(polygons) else []
-                    if coords:
-                        x = (min(x for x, _ in coords) + max(x for x, _ in coords)) / 2
-                        y = (min(y for _, y in coords) + max(y for _, y in coords)) / 2
-                    else:
-                        x = y = math.inf
-                    fields[field].append((y, x, index, text.strip()))
-                ordered = {field: [item[3] for item in sorted(lines)] for field, lines in fields.items()}
+                    fields[field].append({"text": text.strip(), "polygon": coords})
+                ordered = {field: order_lines(items) for field, items in fields.items()}
                 if image_id:
                     key = resolved or image_id.replace("\\", "/").casefold()
                     if key in receipts:
@@ -498,15 +570,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--download", action="store_true", help="Tải ZIP nhóm nếu cần và giải nén an toàn.")
     parser.add_argument("--inspect", action="store_true", help="Ghi báo cáo D1–D4.")
+    parser.add_argument("--audit-overlap", action="store_true", help="Đo vùng chồng lấn mơ hồ trên train cho G6.")
     parser.add_argument("--raw-dir", type=Path, default=Path(RAW_DIR))
     parser.add_argument("--logs-dir", type=Path, default=Path(LOGS_DIR))
     args = parser.parse_args()
-    if not args.download and not args.inspect:
-        parser.error("Cần --download hoặc --inspect.")
+    if not (args.download or args.inspect or args.audit_overlap):
+        parser.error("Cần --download, --inspect hoặc --audit-overlap.")
     if args.download:
         download_data(args.raw_dir)
     if args.inspect:
         inspect_data(args.raw_dir, args.logs_dir)
+    if args.audit_overlap:
+        audit_overlap(args.raw_dir, args.logs_dir)
 
 
 if __name__ == "__main__":

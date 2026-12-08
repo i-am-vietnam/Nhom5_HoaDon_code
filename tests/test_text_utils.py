@@ -1,0 +1,39 @@
+"""Kiểm tra thứ tự đọc Q2 với hình học mô phỏng ba ví dụ leader duyệt."""
+
+import unittest
+
+from src.text_utils import join_lines, vertical_overlap
+
+
+class JoinLinesTest(unittest.TestCase):
+    def test_crgek_deterministic(self):
+        items = [
+            {"text": "12.16", "bbox": [90, 27, 105, 39]},
+            {"text": "Giờ ra:", "bbox": [65, 35, 79, 47]},
+            {"text": "06.04.2019", "bbox": [76, 9, 94, 22]},
+            {"text": "Ngày:", "bbox": [58, 14, 65, 27]},
+            {"text": "Giờ vào:", "bbox": [24, 36, 38, 49]},
+            {"text": "12.16", "bbox": [43, 36, 53, 47]},
+        ]
+        actual = join_lines(items)
+        self.assertTrue(actual)
+        self.assertEqual(join_lines(items), actual)
+
+    def test_blbqm(self):
+        items = [
+            {"text": "63,000", "bbox": [50, 20, 60, 30]},
+            {"text": "Tổng cộng :", "bbox": [5, 22, 25, 34]},
+        ]
+        self.assertEqual(join_lines(items), "Tổng cộng : 63,000")
+
+    def test_aqosh(self):
+        items = [
+            {"text": "7.800", "polygon": [[40, 13], [50, 13], [50, 24], [40, 24]]},
+            {"text": "HỒNG TIẾN PHẢI T.TOÁN", "polygon": [[2, 18], [30, 18], [30, 36], [2, 36]]},
+        ]
+        self.assertEqual(join_lines(items), "HỒNG TIẾN PHẢI T.TOÁN 7.800")
+
+    def test_half_of_shorter_box(self):
+        self.assertEqual(vertical_overlap(0, 20, 15, 25), 0.5)
+        self.assertEqual(vertical_overlap(0, 10, 11, 21), 0)
+        self.assertIsNone(join_lines([]))

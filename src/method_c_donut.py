@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from .config import DRIVE_ROOT
+from .donut_checkpoint import readable_weights
 from .donut_prepare import ensure_donut_base, load_base_model
 from .donut_train import IMAGE_SIZES, score_val, write_val
 from .evaluate import load_jsonl
@@ -14,6 +15,7 @@ from .prepare_data import write_new
 def load_checkpoint(checkpoint):
     from transformers import DonutProcessor, VisionEncoderDecoderModel
 
+    readable_weights(checkpoint)
     state = json.loads((checkpoint / "state.json").read_text(encoding="utf-8"))
     processor = DonutProcessor.from_pretrained(checkpoint, local_files_only=True)
     model = VisionEncoderDecoderModel.from_pretrained(checkpoint, use_safetensors=True, local_files_only=True)

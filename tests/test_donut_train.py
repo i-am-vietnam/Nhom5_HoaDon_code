@@ -2,32 +2,19 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock
+
+import numpy as np
+from safetensors.numpy import load_file, save_file
 
 from src import donut_train
 
 
-class DonutCheckpointTests(unittest.TestCase):
-    def test_previous_survives_failed_write_and_interrupted_rename(self):
-        with TemporaryDirectory() as folder:
-            last = Path(folder) / "last"
-            last.mkdir()
-            (last / "payload").write_text("old")
+def weights(directory, epoch=2):
+    save_file({"epoch": np.array([epoch])}, str(directory / "model.safetensors"))
 
-            def fail(staged):
-                (staged / "payload").write_text("partial")
-                raise OSError("Drive full")
 
-            with self.assertRaises(OSError):
-                donut_train.replace_checkpoint(last, fail)
-            self.assertEqual((last / "payload").read_text(), "old")
-            previous = last.with_name(".last.previous")
-            last.rename(previous)
-            donut_train.recover_checkpoint(last)
-            self.assertEqual((last / "payload").read_text(), "old")
-            donut_train.replace_checkpoint(last, lambda path: (path / "payload").write_text("new"))
-            self.assertEqual((last / "payload").read_text(), "new")
-            self.assertEqual(list(last.parent.iterdir()), [last])
-
+class DonutTrainingTests(unittest.TestCase):
     def test_latest_resume_excludes_smoke_and_recovers_previous(self):
         with TemporaryDirectory() as folder:
             project = Path(folder).resolve()
@@ -35,8 +22,8 @@ class DonutCheckpointTests(unittest.TestCase):
                 path = project / run / name
                 path.mkdir(parents=True)
                 (path / "state.json").touch()
-                (path / "training.pt").touch()
-            self.assertEqual(donut_train.resolve_resume(project, True), project / "train_03/last")
+            self.assertEqual(donut_train.resolve_resume(project, True), project / "train_03/.last.previous")
+            self.assertFalse((project / "train_03/last").exists())
 
     def test_cer_breaks_checkpoint_ties_without_resetting_patience(self):
         best, stale = None, 0
@@ -50,7 +37,8 @@ class DonutCheckpointTests(unittest.TestCase):
             project = Path(folder)
             last = project / "train_01/last"
             last.mkdir(parents=True)
-            for name in ("model.safetensors", "tokenizer.json", "training.pt"):
+            weights(last)
+            for name in ("tokenizer.json", "training.pt"):
                 (last / name).write_text(name)
             state = {"epoch": 2, "size": (1280, 960), "max_length": 164,
                      "best": {"epoch": 2, "macro_f1": 0.2, "cer": 0.5}}
@@ -70,14 +58,14 @@ class DonutCheckpointTests(unittest.TestCase):
                     (best / "state.json").write_text(invalid)
                 last = project / "train_01/last"
                 last.mkdir(parents=True)
-                (last / "model.safetensors").write_text("epoch 2 weights")
+                weights(last)
                 (last / "training.pt").touch()
                 state = {"epoch": 2, "size": [1280, 960], "max_length": 164,
                          "best": {"epoch": 2, "macro_f1": 0.2, "cer": 0.5}}
 
                 donut_train.publish_best(project, last, state)
 
-                self.assertEqual((best / "model.safetensors").read_text(), "epoch 2 weights")
+                self.assertEqual(load_file(best / "model.safetensors")["epoch"].item(), 2)
                 self.assertEqual(json.loads((best / "state.json").read_text())["epoch"], 2)
                 self.assertFalse((best / "training.pt").exists())
 
@@ -88,13 +76,13 @@ class DonutCheckpointTests(unittest.TestCase):
             best.mkdir()
             state = {"epoch": 4, "macro_f1": 0.2, "cer": 0.6, "size": [1280, 960], "max_length": 164}
             (best / "state.json").write_text(json.dumps(state))
-            (best / "model.safetensors").write_text("old weights")
+            weights(best, 4)
             last = project / "train_01/last"
             last.mkdir(parents=True)
-            (last / "model.safetensors").write_text("new weights")
+            weights(last, 6)
             state.update(epoch=6, best={"epoch": 6, "macro_f1": 0.2, "cer": 0.5})
             donut_train.publish_best(project, last, state, resuming=True)
-            self.assertEqual((best / "model.safetensors").read_text(), "new weights")
+            self.assertEqual(load_file(best / "model.safetensors")["epoch"].item(), 6)
             self.assertEqual(json.loads((best / "state.json").read_text())["epoch"], 6)
 
     def test_resume_does_not_publish_last_with_an_older_epochs_score(self):
@@ -119,3 +107,15 @@ class DonutCheckpointTests(unittest.TestCase):
             metrics = donut_train.drive_epoch_metrics(previous, 4_600_000_000)
             self.assertEqual(metrics["drive_free_drop_bytes"], 2_400_000_000)
             self.assertIn("2.40 GB", metrics["drive_warning"])
+
+    def test_local_optimizer_is_used_only_for_the_same_checkpoint(self):
+        with TemporaryDirectory() as folder:
+            training_file = Path(folder) / "training.pt"
+            torch = Mock()
+            state = {"checkpoint_id": "epoch4", "epoch": 4}
+            self.assertIsNone(donut_train.matching_training(torch, training_file, state))
+            training_file.touch()
+            torch.load.return_value = {"checkpoint_id": "epoch5", "epoch": 5}
+            self.assertIsNone(donut_train.matching_training(torch, training_file, state))
+            torch.load.return_value = {**state, "optimizer": {"step": 20}}
+            self.assertEqual(donut_train.matching_training(torch, training_file, state)["optimizer"], {"step": 20})

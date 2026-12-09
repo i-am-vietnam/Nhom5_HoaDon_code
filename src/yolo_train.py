@@ -64,6 +64,40 @@ def is_cuda_oom(exc):
 def train(root, *, trial, resume, imgsz):
     import torch
     from ultralytics import YOLO
+    from ultralytics.models.yolo.detect import DetectionTrainer
+
+    class ResumableTrainer(DetectionTrainer):
+        def save_model(self):
+            last, best = self.last, self.best
+            staged_last, staged_best = (path.with_name(f".{path.name}.next") for path in (last, best))
+            try:
+                for staged in (staged_last, staged_best):
+                    staged.unlink(missing_ok=True)
+                self.last, self.best = staged_last, staged_best
+                saved = super().save_model()
+                if saved:
+                    if staged_best.exists():
+                        staged_best.replace(best)
+                    staged_last.replace(last)
+                return saved
+            finally:
+                self.last, self.best = last, best
+                for staged in (staged_last, staged_best):
+                    staged.unlink(missing_ok=True)
+
+        def final_eval(self):
+            # Ultralytics dọn optimizer trong final_eval. Cho nó dùng bản sao
+            # cục bộ để last.pt trên Drive luôn còn đủ trạng thái tiếp tục.
+            last = self.last
+            if not last.is_file():
+                return super().final_eval()
+            with TemporaryDirectory(dir=LOCAL.parent) as temp:
+                self.last = Path(temp) / "last.pt"
+                try:
+                    shutil.copyfile(last, self.last)
+                    return super().final_eval()
+                finally:
+                    self.last = last
 
     if not torch.cuda.is_available():
         raise RuntimeError("Huấn luyện cần GPU CUDA. Chọn Colab T4 GPU trước khi chạy.")
@@ -111,9 +145,10 @@ def train(root, *, trial, resume, imgsz):
                    gpu=torch.cuda.get_device_name(0), epochs=1 if trial else 100, data=str(data))
             started = perf_counter()
             try:
-                model.train(data=str(data), epochs=1 if trial else 100, patience=20, imgsz=size, batch=-1,
+                model.train(trainer=ResumableTrainer, data=str(data), epochs=1 if trial else 100,
+                            patience=20, imgsz=size, batch=-1,
                             seed=SEED, fliplr=0.0, project=str(project), name=name, device=0,
-                            save=True, save_period=1, resume=resume is not None, cache=False)
+                            save=True, save_period=-1, resume=resume is not None, cache=False)
             except RuntimeError as exc:
                 if attempt or size != 960 or not is_cuda_oom(exc):
                     raise

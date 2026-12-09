@@ -18,16 +18,18 @@ def matches(line):
         return False
 
 
-def install(directory, filename, no_deps=False):
+def install(directory, filename, no_deps=False, only=None):
     path = directory / filename
     pins = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.lstrip().startswith("#")]
+    if only:
+        pins = [line for line in pins if line.split("==", 1)[0].lower() in only]
     missing = [line for line in pins if not matches(line)]
     if not missing:
         print(f"{filename}: các phiên bản yêu cầu đã có sẵn.", flush=True)
         return
 
-    command = [sys.executable, "-m", "pip", "install", "-r", str(path)]
+    command = [sys.executable, "-m", "pip", "install", *(pins if only else ["-r", str(path)])]
     env = os.environ.copy()
     env.pop("PIP_CONSTRAINT", None)
     if no_deps:
@@ -49,7 +51,11 @@ def install(directory, filename, no_deps=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--rapidocr-cpu", action="store_true", help="Chỉ cài các gói cho notebook A trên server CPU.")
     args = parser.parse_args()
+    if args.rapidocr_cpu:
+        install(args.repo, "requirements.txt", only={"rapidocr", "onnxruntime", "opencv-python-headless", "pillow", "rapidfuzz"})
+        return
     install(args.repo, "requirements.txt")
     install(args.repo, "requirements-nodeps.txt", no_deps=True)
 

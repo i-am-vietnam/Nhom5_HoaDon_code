@@ -53,6 +53,21 @@ def summarize(gt_count, pred_count, matched_ious):
             "precision_at_50": precision, "recall_at_50": recall}
 
 
+def match_class(predictions, truth):
+    """Trả (chỉ số dự đoán, IoU) cho các cặp đã ghép trong một lớp và một ảnh."""
+    remaining = list(truth)
+    matches = []
+    for index, box in sorted(enumerate(predictions), key=lambda pair: pair[1]["conf"], reverse=True):
+        if not remaining:
+            break
+        overlap, pos = max(((iou(box["bbox"], bbox), pos) for pos, bbox in enumerate(remaining)),
+                           key=lambda pair: pair[0])
+        if overlap >= 0.5:
+            matches.append((index, overlap))
+            remaining.pop(pos)
+    return matches
+
+
 def evaluate_detection(gt, pred):
     gt_count, pred_count = Counter(), Counter()
     matched = defaultdict(list)
@@ -62,31 +77,25 @@ def evaluate_detection(gt, pred):
             field = box["label"]
             gt_count[field] += 1
             truth_by_class[field].append(box["bbox"])
-        predictions = checked_boxes(pred_row, key, prediction=True)
-        # sort ổn định: với cùng conf, giữ thứ tự hộp trong JSONL.
-        for box in sorted(predictions, key=lambda item: item["conf"], reverse=True):
-            field = box["label"]
-            pred_count[field] += 1
-            remaining = truth_by_class[field]
-            best = max(enumerate(remaining), key=lambda pair: iou(box["bbox"], pair[1]), default=None)
-            if best is None:
-                continue
-            index, bbox = best
-            overlap = iou(box["bbox"], bbox)
-            if overlap >= 0.5:
-                matched[field].append(overlap)
-                remaining.pop(index)
+        pred_by_class = defaultdict(list)
+        for box in checked_boxes(pred_row, key, prediction=True):
+            pred_count[box["label"]] += 1
+            pred_by_class[box["label"]].append(box)
+        for field, boxes in pred_by_class.items():
+            matched[field].extend(overlap for _, overlap in match_class(boxes, truth_by_class[field]))
     totals = summarize(sum(gt_count.values()), sum(pred_count.values()),
                        [overlap for pairs in matched.values() for overlap in pairs])
     per_field = [{"field": field, **summarize(gt_count[field], pred_count[field], matched[field])} for field in FIELDS]
     return totals, per_field
 
 
-def run_ultralytics_val(weights, data, split, *, device=None):
+def run_ultralytics_val(weights, data, split, *, device=None, imgsz=None):
     """Gọi val của Ultralytics và lấy kết quả COCO từ đúng chỉ số lớp có AP."""
     from ultralytics import YOLO
 
     kwargs = {} if device is None else {"device": device}
+    if imgsz is not None:
+        kwargs["imgsz"] = imgsz
     with TemporaryDirectory() as work:
         metrics = YOLO(str(weights)).val(data=str(data), split=split, project=work,
                                          plots=False, verbose=False, **kwargs).box

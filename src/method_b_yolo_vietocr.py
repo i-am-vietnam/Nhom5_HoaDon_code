@@ -81,20 +81,33 @@ def crop_boxes(image, detections, margin):
     return boxes, crops
 
 
-def infer(path, detector, reader, conf, margin, imgsz):
-    image = read_image(path)
+def detect(image, detector, conf, imgsz):
     detections = detector.predict(image, conf=conf, imgsz=imgsz, device=0, verbose=False)[0].boxes
-    coords = detections.xyxy.cpu().tolist()
-    classes = detections.cls.int().cpu().tolist()
-    scores = detections.conf.cpu().tolist()
-    if not coords:
-        return dict.fromkeys(FIELDS), []
+    return list(zip(detections.xyxy.cpu().tolist(), detections.cls.int().cpu().tolist(),
+                    detections.conf.cpu().tolist(), strict=True))
+
+
+def recognize_regions(image, reader, detections, margin):
+    if not detections:
+        return []
     rgb = Image.fromarray(image[:, :, ::-1])
-    boxes, crops = crop_boxes(rgb, zip(coords, classes, scores, strict=True), margin)
+    boxes, crops = crop_boxes(rgb, detections, margin)
     for box, text in zip(boxes, reader.predict_batch(crops), strict=True):
         box["text"] = text
-    fields = {field: join_lines([box for box in boxes if box["label"] == field]) for field in FIELDS}
-    return fields, boxes
+    return boxes
+
+
+def join_detections(boxes):
+    return {field: join_lines([box for box in boxes if box["label"] == field]) for field in FIELDS}
+
+
+def infer(path, detector, reader, conf, margin, imgsz):
+    image = read_image(path)
+    detections = detect(image, detector, conf, imgsz)
+    if not detections:
+        return dict.fromkeys(FIELDS), []
+    boxes = recognize_regions(image, reader, detections, margin)
+    return join_detections(boxes), boxes
 
 
 def run(root, split, weights, output, conf, margin, imgsz):

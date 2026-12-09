@@ -518,11 +518,11 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 1.6 Xuất bảng kiểm tra nhãn | G4 đã duyệt | 08/12/2026 | Workbook ảnh nhúng đã gửi H1. |
 | 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Đang chờ H1 | 08/12/2026 | Hạn 10/12/2026. |
 | 2.1–2.3 Bộ chấm + E0 | Đã xong cục bộ | 08/12/2026 | Bộ chấm trích xuất và khoanh vùng đã qua kiểm thử. Gọi Ultralytics val khi có checkpoint và YAML tương ứng. |
-| 3 Phương pháp A (val) | Đã chuẩn bị 3.1–3.2 | 08/12/2026 | RapidOCR CPU và luật gán nguyên dòng. Chờ huấn luyện YOLO xong mới chạy val. |
-| 4.1–4.2 Dữ liệu và huấn luyện YOLO | Đang huấn luyện | 09/12/2026 | Người làm chính xác nhận đã bấm G2 và đang chạy bản đầy đủ trên Colab. |
-| 4.3 Suy luận YOLO + VietOCR | Đã viết mã và kiểm thử cục bộ | 09/12/2026 | Chờ `best.pt` và GPU rảnh để chạy val. |
+| 3 Phương pháp A (val) | Chờ chạy val và G8 | 09/12/2026 | `02_A_val.ipynb` đã sẵn sàng trên Colab CPU riêng. |
+| 4.1–4.2 Dữ liệu và huấn luyện YOLO | Đã xong | 09/12/2026 | `models/yolo/best.pt`. Dừng sớm khoảng 53 epoch, imgsz=960, không OOM. Leader đã xem hình kết quả và ma trận nhầm lẫn. |
+| 4.3 Suy luận YOLO + VietOCR | Chờ chạy val và G8 | 09/12/2026 | `03_B_val.ipynb` đã sẵn sàng trên GPU. Chưa khóa ngưỡng hay lề. |
 | 4 Phương pháp B (val) | Chưa làm | | imgsz, conf đã chọn: |
-| 5.1–5.3 Chuẩn bị và huấn luyện Donut | Đã viết mã và kiểm thử cục bộ | 09/12/2026 | Chờ chạy `04_C_prepare.ipynb` sau khi YOLO xong. Chưa có tỷ lệ `<unk>` của toàn tập train hay kết quả chạy thử Donut. |
+| 5.1–5.3 Chuẩn bị và huấn luyện Donut | Chờ chạy thử và G2 | 09/12/2026 | `04_C_prepare.ipynb` đo `<unk>` toàn train và in ước tính thời gian từ lượt thử 20 ảnh. |
 | 6.1 Khóa v1.0 | Chưa làm | | |
 | 6.2–6.3 Chạy test | Chưa làm | | |
 | 7 Chuẩn hóa, xuất JSON/CSV | Chưa làm | | |
@@ -565,6 +565,8 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 09/12/2026: Người làm chính đã bấm G2 và đang huấn luyện YOLO đầy đủ. Không thao tác trên runtime đang chạy. Bước 4.3 đã có mã suy luận B, lấy lề mặc định 3 px và gọi VietOCR một batch vùng mỗi ảnh. Chờ `best.pt` để đo val theo mục 8.5.
 - 09/12/2026: Đã viết 5.1–5.2 để tạo đích có thẻ theo đúng thứ tự bốn trường, đo `<unk>` chỉ trên train và lưu thống kê trước/sau vào `logs/donut_tokenizer_train.json`. Tái sử dụng revision safetensors đã kiểm tra ở 0.4. Bước 5.3 có chế độ 20 ảnh × 1 epoch, sao chép ảnh train/val sang `/content`, ghi checkpoint và log mỗi epoch, chấm val mỗi 2 epoch và ở epoch cuối. Xếp checkpoint theo macro F1 rồi CER khi hòa. Các checkpoint từng epoch được giữ để tiếp tục huấn luyện. **CẦN XÁC NHẬN – G2** sau lượt chạy thử Donut. Không chạy Colab hoặc tập test trong lượt này.
 - 09/12/2026: Thử cục bộ với tokenizer gốc trên một chuỗi tiếng Việt minh họa. Thêm cả từ chứa `<unk>` giúp giảm từ 5 xuống 0 và giữ khoảng trắng khi giải mã mẫu. Số liệu chính thức vẫn lấy từ toàn bộ train trên Colab. Log huấn luyện có `checkpoint_bytes` để theo dõi dung lượng Drive.
+- 09/12/2026: Leader xác nhận YOLOv8s đã huấn luyện xong, dừng sớm khoảng 53 epoch với `imgsz=960`, không OOM. Checkpoint ở `models/yolo/best.pt`. Theo hình `results.png` và ma trận nhầm lẫn, mAP50 val khoảng 0,87–0,88 và mAP50–95 khoảng 0,60. Khoảng 36% trường hợp phát hiện thừa trên nền bị gán `TOTAL_COST`, gồm các dòng như “Tiền khách trả” và “Tiền mặt”.
+- 09/12/2026: `03_B_val.ipynb` đo IoU, P/R và AP theo lớp. Quét 12 cấu hình ngưỡng chung từ hộp YOLO ở conf 0,10 với một batch VietOCR cho mỗi lề mỗi ảnh. So ngưỡng theo lớp nếu lỗi `TOTAL_COST` chỉ do thừa dòng dẫn đầu ở baseline. `02_A_val.ipynb` dùng Colab CPU riêng để cache train/val, chấm val và in 5 ví dụ sai mỗi trường. Cả hai notebook dừng ở **CẦN XÁC NHẬN – G8**. `04_C_prepare.ipynb` đo tokenizer trên toàn train, chạy thử 20 ảnh × 1 epoch, in ước tính thời gian train một epoch đầy đủ rồi dừng ở **CẦN XÁC NHẬN – G2**. Chưa chạy các notebook trong lượt này.
 - 08/12/2026: Thêm chế độ tự chạy ở mục 0, điều 11. Chế độ áp dụng khi người làm chính nói "Tiếp tục theo AGENTS.md" và có tám cổng xác nhận G1–G8.
 - …
 

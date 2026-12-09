@@ -225,7 +225,11 @@ def run(root, *, smoke, resume, epochs, batch, accum, local):
                             optimizer.load_state_dict(training["optimizer"])
                             scaler.load_state_dict(training["scaler"])
                             del training
+                    torch.cuda.synchronize()
+                    epoch_start = perf_counter()
                     loss = train_epoch(torch, model, processor, optimizer, scaler, local_data, labels, size, batch, accum, epoch - 1)
+                    torch.cuda.synchronize()
+                    train_seconds = perf_counter() - epoch_start
                     validation = score_val(torch, model, processor, local_data, val, size, max_length) if (
                         val and (epoch % 2 == 0 or epoch == end)) else None
                     break
@@ -254,7 +258,10 @@ def run(root, *, smoke, resume, epochs, batch, accum, local):
                      "batch": batch, "accum": accum, "smoke": smoke}
             save_epoch(torch, checkpoint, model, processor, optimizer, scaler, state)
             last = checkpoint
+            estimated_full = train_seconds * len(full_train) / len(train) if smoke else None
             record(event="epoch", epoch=epoch, loss=loss, size=size, max_length=max_length, train_images=len(train),
+                   train_seconds=round(train_seconds, 2),
+                   estimated_full_epoch_seconds=round(estimated_full, 2) if estimated_full is not None else None,
                    elapsed_seconds=round(perf_counter() - begun, 2), checkpoint=str(checkpoint),
                    checkpoint_bytes=sum(path.stat().st_size for path in checkpoint.iterdir() if path.is_file()),
                    val_macro_f1=summary["macro_f1"] if summary else None, val_cer=summary["cer"] if summary else None)
@@ -269,6 +276,9 @@ def run(root, *, smoke, resume, epochs, batch, accum, local):
                 print(f"Đã có thư mục {output}. Checkpoint tốt nhất của lượt mới ở {best['checkpoint']}.")
             print(f"Checkpoint tốt nhất lượt này: {best}")
         print(f"BAO CAO | Donut: {len(train)} ảnh train; epoch {end}; cỡ {size}; loss={loss:.5f}; log={log}")
+        if smoke:
+            print(f"Ước tính một epoch đầy đủ ({len(full_train)} ảnh): {estimated_full / 60:.1f} phút. "
+                  "Dựa trên thời gian huấn luyện thử, chưa gồm chấm val và ghi checkpoint.")
 
 
 def main():

@@ -44,11 +44,14 @@ def save_rows(path, rows):
 
 
 def run_ocr(root, ids, cache_path):
-    from torch import cuda
+    try:
+        from torch import cuda
+    except ImportError:
+        cuda = None
 
     engine = make_engine(root / "cache/rapidocr")
     print("RapidOCR PP-OCRv5 Latin mobile | ONNX Runtime CPU", flush=True)
-    sync = cuda.synchronize if cuda.is_available() else lambda: None
+    sync = cuda.synchronize if cuda is not None and cuda.is_available() else lambda: None
     source = root / "data/images_pre"
     for key in ids[:10]:
         try:
@@ -97,6 +100,19 @@ def apply_rules(cache, ids, output):
     print(f"Dự đoán A: {output} | {len(rows)} ảnh | {sum(row['error'] is not None for row in rows)} lỗi.")
 
 
+def cached_split(root, split, *, create=True):
+    ids = (root / "data/splits" / f"{split}.txt").read_text(encoding="utf-8-sig").split()
+    if not ids or any(Path(key).name != key for key in ids) or len(ids) != len(set(ids)):
+        raise ValueError(f"Danh sách {split} rỗng, trùng hoặc có ID không hợp lệ.")
+    cache_path = root / "cache" / f"ppocr_{split}.jsonl"
+    if create and not cache_path.exists():
+        run_ocr(root, ids, cache_path)
+    cache = load_jsonl(cache_path)
+    if set(cache) != set(ids):
+        raise ValueError(f"{cache_path} không đủ đúng các ID của {split}.")
+    return ids, cache
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--drive-root", type=Path, default=Path(DRIVE_ROOT))
@@ -105,19 +121,11 @@ def main():
     parser.add_argument("--output", type=Path, help="Tệp dự đoán riêng cho lượt chỉnh luật.")
     args = parser.parse_args()
     root = args.drive_root
-    ids = (root / "data/splits" / f"{args.split}.txt").read_text(encoding="utf-8-sig").split()
-    if not ids or any(Path(key).name != key for key in ids) or len(ids) != len(set(ids)):
-        raise ValueError(f"Danh sách {args.split} rỗng, trùng hoặc có ID không hợp lệ.")
-    cache_path = root / "cache" / f"ppocr_{args.split}.jsonl"
-    if args.stage in ("ocr", "both") and not cache_path.exists():
-        run_ocr(root, ids, cache_path)
-    cache = load_jsonl(cache_path)
-    if set(cache) != set(ids):
-        raise ValueError(f"{cache_path} không đủ đúng các ID của {args.split}.")
+    ids, cache = cached_split(root, args.split, create=args.stage != "rules")
     if args.stage in ("rules", "both"):
         apply_rules(cache, ids, args.output or root / "preds" / f"A_{args.split}.jsonl")
     else:
-        print(f"Cache đã sẵn sàng: {cache_path} | {len(cache)} ảnh.")
+        print(f"Cache đã sẵn sàng: {root / 'cache' / f'ppocr_{args.split}.jsonl'} | {len(cache)} ảnh.")
 
 
 if __name__ == "__main__":

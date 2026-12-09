@@ -80,7 +80,7 @@ def run_ocr(root, ids, cache_path):
     print(f"Cache OCR: {cache_path} | {len(rows)} ảnh | {errors} lỗi.")
 
 
-def apply_rules(cache, ids, output, *, profile=None):
+def apply_rules(cache, ids, output, *, profile=None, include_cached_latency=True):
     rows = []
     for key in ids:
         ocr = cache[key]
@@ -95,7 +95,8 @@ def apply_rules(cache, ids, output, *, profile=None):
                 traceback.print_exc()
                 error = f"{type(exc).__name__}: {exc}"
         rows.append({"image_id": key, "method": "A", "fields": fields, "boxes": boxes,
-                     "latency_ms": ocr["latency_ms"] + (perf_counter() - start) * 1000, "error": error})
+                     "latency_ms": ocr["latency_ms"] + (perf_counter() - start) * 1000
+                     if include_cached_latency else None, "error": error})
     save_rows(output, rows)
     print(f"Dự đoán A: {output} | {len(rows)} ảnh | {sum(row['error'] is not None for row in rows)} lỗi.")
 

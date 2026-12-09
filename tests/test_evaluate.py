@@ -85,6 +85,12 @@ class EvaluateTest(unittest.TestCase):
         self.assertEqual(result["summary"]["exact_match"], 1)
         self.assertEqual(result["detail"][0]["pred"], "Cửa hàng")
 
+    def test_unmeasured_latency_remains_blank(self):
+        summary = self.one(ALL_FIELDS, ALL_FIELDS, latency_ms=None)["summary"]
+        self.assertEqual(summary["macro_f1"], 1)
+        self.assertIsNone(summary["latency_mean_ms"])
+        self.assertIsNone(summary["latency_median_ms"])
+
     def test_letter_case_stays_distinct(self):
         self.assertEqual(self.one({"SELLER": "ABC"}, {"SELLER": "abc"})["summary"]["exact_match"], 0)
 

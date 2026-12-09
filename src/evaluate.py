@@ -123,9 +123,12 @@ def evaluate(gt, pred):
                 raise ValueError(f"{key}: ảnh có error phải ghi cả bốn trường pred là null.")
             failures += 1
         latency = pred_row.get("latency_ms")
-        if type(latency) not in (int, float) or not math.isfinite(latency) or latency < 0:
-            raise ValueError(f"{key}: latency_ms phải là số hữu hạn không âm.")
-        latencies.append(latency)
+        if "latency_ms" not in pred_row or (
+            latency is not None and (type(latency) not in (int, float) or not math.isfinite(latency) or latency < 0)
+        ):
+            raise ValueError(f"{key}: latency_ms phải là số hữu hạn không âm hoặc null khi chưa đo.")
+        if latency is not None:
+            latencies.append(latency)
         if all(value is not None for value in truth.values()):
             full_gt += 1
             correct_receipts += truth == predictions
@@ -141,19 +144,21 @@ def evaluate(gt, pred):
     summary.update(micro_f1=summary.pop("f1"), macro_f1=mean(row["f1"] for row in per_field),
                    receipt_accuracy=ratio(correct_receipts, full_gt), eligible_receipts=full_gt,
                    correct_receipts=correct_receipts, images=len(gt), images_with_error=failures,
-                   latency_mean_ms=mean(latencies), latency_median_ms=median(latencies))
+                   latency_mean_ms=mean(latencies) if latencies else None,
+                   latency_median_ms=median(latencies) if latencies else None)
     return {"summary": summary, "per_field": per_field, "detail": details,
             "supplemental": [supplementary("ALL", details),
                              *(supplementary(field, rows) for field, rows in groups.items())]}
 
 
-def write_csv(path, rows):
+def write_csv(path, rows, *, exclusive=False):
     with StringIO(newline="") as target:
         writer = csv.DictWriter(target, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(target.getvalue(), encoding="utf-8-sig", newline="")
+        with path.open("x" if exclusive else "w", encoding="utf-8-sig", newline="") as output:
+            output.write(target.getvalue())
 
 
 def make_run_dir(parent, stem):
@@ -161,6 +166,19 @@ def make_run_dir(parent, stem):
     output = parent / f"{stem}_{stamp}"
     output.mkdir(parents=True, exist_ok=False)
     return output
+
+
+def score_files(method, split, gt_path, pred_path, parent):
+    gt, pred = load_jsonl(gt_path), load_jsonl(pred_path)
+    validate_method(pred, method)
+    result = evaluate(gt, pred)
+    stem = f"{method}_{split}"
+    output = make_run_dir(parent, stem)
+    for name, rows in result.items():
+        destination = output / f"{stem}_{name}.csv"
+        write_csv(destination, [rows] if name == "summary" else rows)
+        print(destination)
+    return output, result
 
 
 def main(argv=None):
@@ -173,15 +191,9 @@ def main(argv=None):
     parser.add_argument("--output-dir", type=Path, help="Thư mục cha của các lượt, mặc định DRIVE_ROOT/results/runs.")
     args = parser.parse_args(argv)
     stem = f"{args.method}_{args.split}"
-    gt = load_jsonl(args.gt or args.drive_root / "data/gt" / f"gt_{args.split}.jsonl")
-    pred = load_jsonl(args.pred or args.drive_root / "preds" / f"{stem}.jsonl")
-    validate_method(pred, args.method)
-    result = evaluate(gt, pred)
-    output = make_run_dir(args.output_dir or args.drive_root / "results/runs", stem)
-    for name, rows in result.items():
-        destination = output / f"{stem}_{name}.csv"
-        write_csv(destination, [rows] if name == "summary" else rows)
-        print(destination)
+    score_files(args.method, args.split, args.gt or args.drive_root / "data/gt" / f"gt_{args.split}.jsonl",
+                args.pred or args.drive_root / "preds" / f"{stem}.jsonl",
+                args.output_dir or args.drive_root / "results/runs")
 
 
 if __name__ == "__main__":

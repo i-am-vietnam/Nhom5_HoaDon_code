@@ -52,9 +52,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--rapidocr-cpu", action="store_true", help="Chỉ cài các gói cho notebook A trên server CPU.")
+    parser.add_argument("--val-cache", action="store_true", help="Chỉ cài các gói cần để chấm cache và đọc bảng H1.")
     args = parser.parse_args()
     if args.rapidocr_cpu:
         install(args.repo, "requirements.txt", only={"rapidocr", "onnxruntime", "opencv-python-headless", "pillow", "rapidfuzz"})
+        return
+    if args.val_cache:
+        install(args.repo, "requirements.txt", only={"opencv-python-headless", "pillow", "rapidfuzz", "openpyxl"})
         return
     install(args.repo, "requirements.txt")
     install(args.repo, "requirements-nodeps.txt", no_deps=True)

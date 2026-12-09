@@ -80,7 +80,7 @@ def run_ocr(root, ids, cache_path):
     print(f"Cache OCR: {cache_path} | {len(rows)} ảnh | {errors} lỗi.")
 
 
-def apply_rules(cache, ids, output):
+def apply_rules(cache, ids, output, *, profile=None):
     rows = []
     for key in ids:
         ocr = cache[key]
@@ -89,7 +89,7 @@ def apply_rules(cache, ids, output):
         fields, boxes = dict.fromkeys(FIELDS), []
         if error is None:
             try:
-                fields, boxes = assign_fields(ocr["lines"], ocr["image_size"])
+                fields, boxes = assign_fields(ocr["lines"], ocr["image_size"], profile=profile)
             except Exception as exc:
                 print(f"Lỗi luật {key}: {exc}", flush=True)
                 traceback.print_exc()

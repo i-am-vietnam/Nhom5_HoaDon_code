@@ -518,9 +518,9 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 1.6 Xuất bảng kiểm tra nhãn | G4 đã duyệt | 08/12/2026 | Workbook ảnh nhúng đã gửi H1. |
 | 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Đang chờ H1 | 08/12/2026 | Hạn 10/12/2026. |
 | 2.1–2.3 Bộ chấm + E0 | Đã xong cục bộ | 08/12/2026 | Bộ chấm trích xuất và khoanh vùng đã qua kiểm thử. Gọi Ultralytics val khi có checkpoint và YAML tương ứng. |
-| 3 Phương pháp A (val) | Chờ chạy val và G8 | 09/12/2026 | `02_A_val.ipynb` đã sẵn sàng trên Colab CPU riêng. |
+| 3 Phương pháp A (val) | G8 chưa duyệt | 09/12/2026 | Val đầu macro F1 0,019. `02_A_val.ipynb` dùng cache hiện có để chấm vòng luật 1/4. |
 | 4.1–4.2 Dữ liệu và huấn luyện YOLO | Đã xong | 09/12/2026 | `models/yolo/best.pt`. Dừng sớm khoảng 53 epoch, imgsz=960, không OOM. Leader đã xem hình kết quả và ma trận nhầm lẫn. |
-| 4.3 Suy luận YOLO + VietOCR | Chờ chạy val và G8 | 09/12/2026 | `03_B_val.ipynb` đã sẵn sàng trên GPU. Chưa khóa ngưỡng hay lề. |
+| 4.3–4.5 Suy luận YOLO + VietOCR | G8 chưa duyệt | 09/12/2026 | Val đầu IoU 0,85, mAP50 0,88, macro F1 0,23, CER 0,30. `03_B_val.ipynb` chạy E2 và chẩn đoán ở ngưỡng cố định. |
 | 4 Phương pháp B (val) | Chưa làm | | imgsz, conf đã chọn: |
 | 5.1–5.3 Chuẩn bị và huấn luyện Donut | Chờ chạy thử và G2 | 09/12/2026 | `04_C_prepare.ipynb` đo `<unk>` toàn train và in ước tính thời gian từ lượt thử 20 ảnh. |
 | 6.1 Khóa v1.0 | Chưa làm | | |
@@ -567,6 +567,8 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 09/12/2026: Thử cục bộ với tokenizer gốc trên một chuỗi tiếng Việt minh họa. Thêm cả từ chứa `<unk>` giúp giảm từ 5 xuống 0 và giữ khoảng trắng khi giải mã mẫu. Số liệu chính thức vẫn lấy từ toàn bộ train trên Colab. Log huấn luyện có `checkpoint_bytes` để theo dõi dung lượng Drive.
 - 09/12/2026: Leader xác nhận YOLOv8s đã huấn luyện xong, dừng sớm khoảng 53 epoch với `imgsz=960`, không OOM. Checkpoint ở `models/yolo/best.pt`. Theo hình `results.png` và ma trận nhầm lẫn, mAP50 val khoảng 0,87–0,88 và mAP50–95 khoảng 0,60. Khoảng 36% trường hợp phát hiện thừa trên nền bị gán `TOTAL_COST`, gồm các dòng như “Tiền khách trả” và “Tiền mặt”.
 - 09/12/2026: `03_B_val.ipynb` đo IoU, P/R và AP theo lớp. Quét 12 cấu hình ngưỡng chung từ hộp YOLO ở conf 0,10 với một batch VietOCR cho mỗi lề mỗi ảnh. So ngưỡng theo lớp nếu lỗi `TOTAL_COST` chỉ do thừa dòng dẫn đầu ở baseline. `02_A_val.ipynb` dùng Colab CPU riêng để cache train/val, chấm val và in 5 ví dụ sai mỗi trường. Cả hai notebook dừng ở **CẦN XÁC NHẬN – G8**. `04_C_prepare.ipynb` đo tokenizer trên toàn train, chạy thử 20 ảnh × 1 epoch, in ước tính thời gian train một epoch đầy đủ rồi dừng ở **CẦN XÁC NHẬN – G2**. Chưa chạy các notebook trong lượt này.
+- 09/12/2026: Leader chưa duyệt G8. B có 82 lỗi `TOTAL_COST` thuộc `sai_khac` và 6 lỗi chỉ do thừa dòng. Làm E2 bằng cùng ảnh `images_pre`, lề 3 px, chuyển BGR→RGB và ghép (a) cho hộp YOLO lẫn hộp GT. Giữ conf 0,25. A vòng 1/4 chỉ dùng train để lập danh sách ưu tiên và loại trừ, dùng lại cache val để chấm và đối chiếu với dự đoán ban đầu. GT chỉ gán bốn lớp nên các dòng âm không có nhãn, như “tiền khách trả”, được thống kê bổ sung từ cache OCR train ở ngoài hộp `TOTAL_COST`. Chờ hai báo cáo mới tại G8.
+- 09/12/2026: EM rất nhạy với khoảng trắng ngay cạnh dấu câu, ví dụ `Ngày bán:15/...` và `Ngày bán: 15/...`. Giữ R1 và định nghĩa các chỉ số ở mục 8. Ưu tiên CER khi diễn giải khoảng cách văn bản. Tiếp tục báo cáo EM theo tiêu chuẩn hiện hành.
 - 08/12/2026: Thêm chế độ tự chạy ở mục 0, điều 11. Chế độ áp dụng khi người làm chính nói "Tiếp tục theo AGENTS.md" và có tám cổng xác nhận G1–G8.
 - …
 

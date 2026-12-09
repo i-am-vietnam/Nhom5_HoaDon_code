@@ -10,6 +10,7 @@ from time import perf_counter
 import traceback
 from urllib.request import urlopen
 
+import cv2
 from PIL import Image
 
 from .config import DRIVE_ROOT, FIELDS, LABEL2ID
@@ -87,13 +88,15 @@ def detect(image, detector, conf, imgsz):
                     detections.conf.cpu().tolist(), strict=True))
 
 
-def recognize_regions(image, reader, detections, margin):
+def recognize_regions(image, reader, detections, margin, *, observe=None):
     if not detections:
         return []
-    rgb = Image.fromarray(image[:, :, ::-1])
+    rgb = Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
     boxes, crops = crop_boxes(rgb, detections, margin)
     for box, text in zip(boxes, reader.predict_batch(crops), strict=True):
         box["text"] = text
+    if observe is not None:
+        observe(boxes, crops)
     return boxes
 
 

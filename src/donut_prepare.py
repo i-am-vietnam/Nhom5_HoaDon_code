@@ -1,0 +1,159 @@
+"""Tạo đích Donut và kiểm tra token chưa biết trên train."""
+
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import re
+
+from .config import DRIVE_ROOT, FIELDS
+from .evaluate import load_jsonl
+from .prepare_data import write_new
+
+MODEL_ID = "naver-clova-ix/donut-base"
+REVISION = "f8ee532a72d4b2628114e9ece28908d2a6abee04"
+TAGS = [(f"<s_{field.lower()}>", f"</s_{field.lower()}>") for field in FIELDS]
+STRUCTURAL_TOKENS = [tag for pair in TAGS for tag in pair]
+ASSETS = ["config.json", "preprocessor_config.json", "tokenizer.json", "tokenizer_config.json",
+          "sentencepiece.bpe.model", "added_tokens.json", "special_tokens_map.json", "generation_config.json"]
+
+
+def base_snapshot(root, *, weights=False):
+    from huggingface_hub import snapshot_download
+
+    patterns = ASSETS + (["model.safetensors"] if weights else [])
+    return Path(snapshot_download(MODEL_ID, revision=REVISION, cache_dir=root / "cache/hf/hub",
+                                  allow_patterns=patterns, token=False))
+
+
+def target_sequence(fields):
+    pieces = []
+    for field, (start, end) in zip(FIELDS, TAGS, strict=True):
+        value = fields[field]
+        if value is None:
+            value = ""
+        if not isinstance(value, str) or any(tag in value for tag in STRUCTURAL_TOKENS):
+            raise ValueError(f"Giá trị {field} không hợp lệ hoặc chứa thẻ cấu trúc Donut.")
+        pieces.append(f"{start}{value}{end}")
+    return "".join(pieces)
+
+
+def unknown_stats(tokenizer, targets):
+    if tokenizer.unk_token_id is None or not tokenizer.is_fast:
+        raise ValueError("Cần tokenizer fast có <unk> và ánh xạ offset.")
+    missing, words = Counter(), Counter()
+    total = longest = 0
+    for target in targets:
+        result = tokenizer(target, add_special_tokens=False, return_offsets_mapping=True, verbose=False)
+        ids = result["input_ids"]
+        total += len(ids)
+        longest = max(longest, len(ids) + 1)  # EOS được thêm lúc huấn luyện.
+        for token, (start, end) in zip(ids, result["offset_mapping"], strict=True):
+            if token == tokenizer.unk_token_id:
+                span = target[start:end].strip()
+                missing[span] += 1
+                if span:
+                    left, right = start, end
+                    while left and target[left - 1] not in "<>" and not target[left - 1].isspace():
+                        left -= 1
+                    while right < len(target) and target[right] not in "<>" and not target[right].isspace():
+                        right += 1
+                    words[target[left:right].strip()] += 1
+    if not total:
+        raise ValueError("Train không có token để kiểm tra.")
+    return {"tokens": total, "unk": sum(missing.values()), "rate": sum(missing.values()) / total,
+            "max_length": longest, "top_30": missing.most_common(30), "top_30_words": words.most_common(30)}, words
+
+
+def adapt_tokenizer(tokenizer, targets):
+    from tokenizers import AddedToken
+
+    tokenizer.add_special_tokens({"extra_special_tokens": STRUCTURAL_TOKENS}, replace_extra_special_tokens=False)
+    before, words = unknown_stats(tokenizer, targets)
+    # Ghép cả từ để SentencePiece không chèn khoảng trắng vào giữa từ có dấu.
+    candidates = [AddedToken(word, normalized=False, single_word=True) for word in sorted(words) if word]
+    added = tokenizer.add_tokens(candidates) if before["rate"] > 0.01 else 0
+    after, _ = unknown_stats(tokenizer, targets)
+    return {"before": before, "after": after, "added_content_tokens": added, "vocab_size": len(tokenizer)}
+
+
+def parse_sequence(sequence):
+    fields = {}
+    parsed = False
+    for field, (start, end) in zip(FIELDS, TAGS, strict=True):
+        pattern = re.escape(start) + r"(.*?)" + re.escape(end)
+        values = [value.strip() for value in re.findall(pattern, sequence, re.DOTALL)
+                  if not any(tag in value for tag in STRUCTURAL_TOKENS)]
+        parsed |= bool(values)
+        fields[field] = " ".join(filter(None, values)) or None
+    return fields, parsed
+
+
+def load_base_model(root, tokenizer):
+    from transformers import VisionEncoderDecoderModel, set_seed
+
+    from .config import SEED
+
+    set_seed(SEED)
+    model = VisionEncoderDecoderModel.from_pretrained(base_snapshot(root, weights=True), use_safetensors=True,
+                                                       local_files_only=True)
+    if model.decoder.get_input_embeddings().num_embeddings != len(tokenizer):
+        model.decoder.resize_token_embeddings(len(tokenizer))
+    model.config.decoder.vocab_size = len(tokenizer)
+    model.config.vocab_size = len(tokenizer)
+    for config in (model.config, model.generation_config):
+        config.decoder_start_token_id = tokenizer.bos_token_id
+        config.pad_token_id = tokenizer.pad_token_id
+        config.eos_token_id = tokenizer.eos_token_id
+    model.generation_config.forced_bos_token_id = None
+    model.generation_config.forced_eos_token_id = None
+    return model
+
+
+def run(root):
+    from transformers import DonutProcessor
+
+    directory = root / "data/donut"
+    records = {}
+    for split in ("train", "val"):
+        gt = load_jsonl(root / "data/gt" / f"gt_{split}.jsonl")
+        if not gt or any(Path(key).name != key for key in gt):
+            raise ValueError(f"GT {split} rỗng hoặc có ID không phải tên tệp.")
+        records[split] = [{"image_id": key, "target": target_sequence(row["fields"])} for key, row in gt.items()]
+    if set(row["image_id"] for row in records["train"]) & set(row["image_id"] for row in records["val"]):
+        raise ValueError("Train và val trùng ID.")
+    processor = DonutProcessor.from_pretrained(base_snapshot(root), local_files_only=True, use_fast=True)
+    report = adapt_tokenizer(processor.tokenizer, [row["target"] for row in records["train"]])
+    model = load_base_model(root, processor.tokenizer)
+    report["decoder_embeddings"] = model.decoder.get_input_embeddings().num_embeddings
+    del model
+    for split, rows in records.items():
+        data = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+        write_new(directory / f"metadata_{split}.jsonl", data.encode("utf-8"))
+    # Lưu processor; bước 5.3 tái tạo embedding mở rộng từ cùng trọng số và seed.
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as temp:
+        processor.save_pretrained(temp)
+        for path in Path(temp).iterdir():
+            if path.is_file():
+                write_new(directory / "processor" / path.name, path.read_bytes())
+    report["images"] = {split: len(rows) for split, rows in records.items()}
+    report["base_revision"] = REVISION
+    write_new(root / "logs/donut_tokenizer_train.json", (json.dumps(report, ensure_ascii=False, indent=2) + "\n").encode())
+    print(f"BAO CAO | Donut: {report['images']}. Thêm {report['added_content_tokens']} token nội dung.")
+    for stage in ("before", "after"):
+        stats = report[stage]
+        print(f"{stage}: <unk> {stats['unk']}/{stats['tokens']} ({stats['rate']:.2%}); max_length={stats['max_length']}")
+        print(f"30 đoạn gây <unk> nhiều nhất ({stage}): {stats['top_30']}")
+        print(f"30 từ chứa <unk> nhiều nhất ({stage}): {stats['top_30_words']}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--drive-root", type=Path, default=Path(DRIVE_ROOT))
+    run(parser.parse_args().drive_root)
+
+
+if __name__ == "__main__":
+    main()

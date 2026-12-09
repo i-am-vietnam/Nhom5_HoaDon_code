@@ -519,9 +519,10 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Đang chờ H1 | 08/12/2026 | Hạn 10/12/2026. |
 | 2.1–2.3 Bộ chấm + E0 | Đã xong cục bộ | 08/12/2026 | Bộ chấm trích xuất và khoanh vùng đã qua kiểm thử. Gọi Ultralytics val khi có checkpoint và YAML tương ứng. |
 | 3 Phương pháp A (val) | Đã chuẩn bị 3.1–3.2 | 08/12/2026 | RapidOCR CPU và luật gán nguyên dòng. Chờ huấn luyện YOLO xong mới chạy val. |
-| 4.1–4.2 Dữ liệu và huấn luyện YOLO | Chờ G2 | 08/12/2026 | `03_B_train.ipynb` tạo bộ train/val, ảnh kiểm tra và chạy thử 1 epoch trước khi người làm chính tự chạy bản đầy đủ. |
+| 4.1–4.2 Dữ liệu và huấn luyện YOLO | Đang huấn luyện | 09/12/2026 | Người làm chính xác nhận đã bấm G2 và đang chạy bản đầy đủ trên Colab. |
+| 4.3 Suy luận YOLO + VietOCR | Đã viết mã và kiểm thử cục bộ | 09/12/2026 | Chờ `best.pt` và GPU rảnh để chạy val. |
 | 4 Phương pháp B (val) | Chưa làm | | imgsz, conf đã chọn: |
-| 5 Phương pháp C (val) | Chưa làm | | tỷ lệ <unk>: ; input size: |
+| 5.1–5.3 Chuẩn bị và huấn luyện Donut | Đã viết mã và kiểm thử cục bộ | 09/12/2026 | Chờ chạy `04_C_prepare.ipynb` sau khi YOLO xong. Chưa có tỷ lệ `<unk>` của toàn tập train hay kết quả chạy thử Donut. |
 | 6.1 Khóa v1.0 | Chưa làm | | |
 | 6.2–6.3 Chạy test | Chưa làm | | |
 | 7 Chuẩn hóa, xuất JSON/CSV | Chưa làm | | |
@@ -561,6 +562,9 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 08/12/2026: Hoàn tất 2.1–2.3 cục bộ khi chờ G4. Bộ chấm xuất ba bảng chính cùng `*_supplemental.csv` cho CER bỏ dấu và khớp mềm SELLER/ADDRESS. Khi mẫu số bằng 0, CER, Exact Match và Receipt Accuracy để trống. Precision, Recall và F1 dùng 0 khi mẫu số bằng 0 để macro F1 vẫn trung bình đủ bốn trường. Kiểm thử bộ chấm và ghép hộp bằng dữ liệu tạo trong thư mục tạm. Đã kiểm tra cách đọc mAP bằng kết quả Ultralytics giả lập. Chưa chạy mAP trên dữ liệu thật.
 - 08/12/2026: Leader duyệt G4, cấu hình T=5%, m=6% và xác nhận bộ chấm đúng mục 8. Workbook đã gửi H1, hạn 10/12/2026. Leader cho phép G3 chỉ với `data/images_pre/`, `data/transforms/`, `data/splits/`, `data/gt/` và `sheets/` từ `revisions/g4_20261208T125634046377Z`. Bản duyệt dùng lại các split gốc nên đối chiếu từng danh sách với thứ tự GT trước khi chép. Nhãn là `gt_v0` cho đến khi H1 kiểm tra. Chứng nhận số tệp và SHA-256 nằm trong `logs/` sau khi chép thành công.
 - 08/12/2026: Kết quả mỗi lần chấm ghi dưới `results/runs/{method}_{split}_{thời_gian}/`. Dành kết quả tổng hợp cuối ở gốc `results/` cho bước 6.3. Đã chuẩn bị luật A dùng nguyên dòng và ghép bù nghiêng bằng quad RapidOCR. Chờ YOLO huấn luyện xong rồi mới chạy val A. **CẦN XÁC NHẬN – G2** cho ô YOLO đầy đủ sau phép thử 20 ảnh. YAML cục bộ trỏ vào `/content/yolo_local`, còn checkpoint và báo cáo ghi lên Drive.
+- 09/12/2026: Người làm chính đã bấm G2 và đang huấn luyện YOLO đầy đủ. Không thao tác trên runtime đang chạy. Bước 4.3 đã có mã suy luận B, lấy lề mặc định 3 px và gọi VietOCR một batch vùng mỗi ảnh. Chờ `best.pt` để đo val theo mục 8.5.
+- 09/12/2026: Đã viết 5.1–5.2 để tạo đích có thẻ theo đúng thứ tự bốn trường, đo `<unk>` chỉ trên train và lưu thống kê trước/sau vào `logs/donut_tokenizer_train.json`. Tái sử dụng revision safetensors đã kiểm tra ở 0.4. Bước 5.3 có chế độ 20 ảnh × 1 epoch, sao chép ảnh train/val sang `/content`, ghi checkpoint và log mỗi epoch, chấm val mỗi 2 epoch và ở epoch cuối. Xếp checkpoint theo macro F1 rồi CER khi hòa. Các checkpoint từng epoch được giữ để tiếp tục huấn luyện. **CẦN XÁC NHẬN – G2** sau lượt chạy thử Donut. Không chạy Colab hoặc tập test trong lượt này.
+- 09/12/2026: Thử cục bộ với tokenizer gốc trên một chuỗi tiếng Việt minh họa. Thêm cả từ chứa `<unk>` giúp giảm từ 5 xuống 0 và giữ khoảng trắng khi giải mã mẫu. Số liệu chính thức vẫn lấy từ toàn bộ train trên Colab. Log huấn luyện có `checkpoint_bytes` để theo dõi dung lượng Drive.
 - 08/12/2026: Thêm chế độ tự chạy ở mục 0, điều 11. Chế độ áp dụng khi người làm chính nói "Tiếp tục theo AGENTS.md" và có tám cổng xác nhận G1–G8.
 - …
 

@@ -5,6 +5,7 @@ from collections import Counter
 import json
 from pathlib import Path
 import re
+import traceback
 
 from .config import DRIVE_ROOT, FIELDS
 from .evaluate import load_jsonl
@@ -14,16 +15,40 @@ MODEL_ID = "naver-clova-ix/donut-base"
 REVISION = "f8ee532a72d4b2628114e9ece28908d2a6abee04"
 TAGS = [(f"<s_{field.lower()}>", f"</s_{field.lower()}>") for field in FIELDS]
 STRUCTURAL_TOKENS = [tag for pair in TAGS for tag in pair]
-ASSETS = ["config.json", "preprocessor_config.json", "tokenizer.json", "tokenizer_config.json",
-          "sentencepiece.bpe.model", "added_tokens.json", "special_tokens_map.json", "generation_config.json"]
+WEIGHT_FILE = "model.safetensors"
+ASSETS = ["*.json", "*.model", "sentencepiece*", WEIGHT_FILE]
 
 
-def base_snapshot(root, *, weights=False):
-    from huggingface_hub import snapshot_download
+def ensure_donut_base(root):
+    """Tải Donut-base thành tệp thật trên Drive và xác minh trước khi nạp."""
+    from huggingface_hub import get_hf_file_metadata, hf_hub_url, snapshot_download
+    from safetensors import safe_open
+    from safetensors import SafetensorError
 
-    patterns = ASSETS + (["model.safetensors"] if weights else [])
-    return Path(snapshot_download(MODEL_ID, revision=REVISION, cache_dir=root / "cache/hf/hub",
-                                  allow_patterns=patterns, token=False))
+    directory = root / "models/donut_base"
+    checkpoint = directory / WEIGHT_FILE
+    remote = get_hf_file_metadata(hf_hub_url(MODEL_ID, WEIGHT_FILE, revision=REVISION), token=False)
+    if not remote.size:
+        raise RuntimeError(f"Hub không trả kích thước {MODEL_ID}@{REVISION}/{WEIGHT_FILE}.")
+    for attempt in range(3):
+        try:
+            snapshot_download(MODEL_ID, revision=REVISION, local_dir=directory, allow_patterns=ASSETS,
+                              token=False, force_download=attempt > 0)
+            if checkpoint.is_symlink() or not checkpoint.is_file():
+                raise OSError(f"Cần tệp thật tại {checkpoint}.")
+            size = checkpoint.stat().st_size
+            if size != remote.size:
+                raise OSError(f"{checkpoint}: {size:,} byte trên Drive, Hub yêu cầu {remote.size:,} byte.")
+            with safe_open(str(checkpoint), framework="pt", device="cpu") as tensors:
+                if not tensors.keys():
+                    raise OSError(f"{checkpoint} không chứa tensor.")
+            print(f"Donut-base đã xác minh: {checkpoint} | {size:,} byte | revision {REVISION}", flush=True)
+            return directory
+        except (OSError, ValueError, SafetensorError) as error:
+            if attempt == 2:
+                raise RuntimeError(f"Không đọc được Donut-base tại {checkpoint} sau 2 lần tải lại: {error}") from error
+            traceback.print_exc()
+            print(f"Tải lại Donut-base lần {attempt + 1}/2: {checkpoint}", flush=True)
 
 
 def target_sequence(fields):
@@ -89,13 +114,13 @@ def parse_sequence(sequence):
     return fields, parsed
 
 
-def load_base_model(root, tokenizer):
+def load_base_model(root, tokenizer, *, directory=None):
     from transformers import VisionEncoderDecoderModel, set_seed
 
     from .config import SEED
 
     set_seed(SEED)
-    model = VisionEncoderDecoderModel.from_pretrained(base_snapshot(root, weights=True), use_safetensors=True,
+    model = VisionEncoderDecoderModel.from_pretrained(directory or ensure_donut_base(root), use_safetensors=True,
                                                        local_files_only=True)
     if model.decoder.get_input_embeddings().num_embeddings != len(tokenizer):
         model.decoder.resize_token_embeddings(len(tokenizer))
@@ -122,9 +147,10 @@ def run(root):
         records[split] = [{"image_id": key, "target": target_sequence(row["fields"])} for key, row in gt.items()]
     if set(row["image_id"] for row in records["train"]) & set(row["image_id"] for row in records["val"]):
         raise ValueError("Train và val trùng ID.")
-    processor = DonutProcessor.from_pretrained(base_snapshot(root), local_files_only=True, use_fast=True)
+    base = ensure_donut_base(root)
+    processor = DonutProcessor.from_pretrained(base, local_files_only=True, use_fast=True)
     report = adapt_tokenizer(processor.tokenizer, [row["target"] for row in records["train"]])
-    model = load_base_model(root, processor.tokenizer)
+    model = load_base_model(root, processor.tokenizer, directory=base)
     report["decoder_embeddings"] = model.decoder.get_input_embeddings().num_embeddings
     del model
     for split, rows in records.items():

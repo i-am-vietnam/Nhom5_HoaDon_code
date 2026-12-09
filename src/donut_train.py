@@ -16,7 +16,7 @@ import traceback
 from PIL import Image
 
 from .config import DRIVE_ROOT, FIELDS, SEED
-from .donut_prepare import load_base_model, parse_sequence
+from .donut_prepare import ensure_donut_base, load_base_model, parse_sequence
 from .evaluate import evaluate, load_jsonl, make_run_dir, write_csv
 
 IMAGE_SIZES = ((1280, 960), (960, 720))
@@ -209,13 +209,18 @@ def run(root, *, smoke, resume, epochs, batch, accum, local):
         size = tuple(state.get("size", IMAGE_SIZES[0]))
         best = state.get("best")
         model = optimizer = scaler = None
+        base_dir = None
         for epoch in range(start + 1, end + 1):
             while True:
                 begun = perf_counter()
                 try:
                     if model is None:
-                        model = (VisionEncoderDecoderModel.from_pretrained(last, use_safetensors=True, local_files_only=True)
-                                 if last else load_base_model(root, processor.tokenizer)).to("cuda")
+                        if last:
+                            model = VisionEncoderDecoderModel.from_pretrained(last, use_safetensors=True, local_files_only=True)
+                        else:
+                            base_dir = base_dir or ensure_donut_base(root)
+                            model = load_base_model(root, processor.tokenizer, directory=base_dir)
+                        model = model.to("cuda")
                         if max_length > model.decoder.config.max_position_embeddings:
                             raise ValueError(f"Đích dài {max_length} token vượt ngữ cảnh decoder.")
                         optimizer = torch.optim.AdamW(model.parameters(), lr=3e-5, foreach=False)

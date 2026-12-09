@@ -30,7 +30,7 @@
 
     c. Bước cần chạy trên Colab: viết notebook để tôi chỉ cần bấm Run All. Ô đầu là ô khởi động chuẩn + ô cài đặt chuẩn (`requirements.txt` + `requirements-nodeps.txt`). Ô cuối in khối "BAO CAO" ngắn (kết quả chính, số liệu, lỗi nếu có) để tôi dán lại. Kết quả quan trọng ghi thêm ra `DRIVE_ROOT/logs/`. Không giả định kết quả khi chưa có output thật.
 
-    d. Khi lỗi: in nguyên nhân thật (traceback đầy đủ, giá trị liên quan), không gộp nhiều nguyên nhân vào một thông báo chung.
+    d. Mọi lệnh `subprocess.run` trong notebook dùng `capture_output=True` và `text=True`. Luôn in tối đa 4.000 ký tự cuối của từng luồng stdout và stderr, kể cả khi thành công. Khi lỗi, in hai luồng và các giá trị liên quan trước khi phát sinh ngoại lệ. Ô chẩn đoán có thể bắt ngoại lệ sau đó để thử phương án dự phòng.
 
     e. Mỗi khi đã sửa một notebook, nhắc tôi: "Đóng tab hoặc Revert File (Ctrl+Shift+P) trước khi chạy, KHÔNG bấm Save bản cũ."
 
@@ -182,11 +182,19 @@ from google.colab import drive; drive.mount('/content/drive')
 DRIVE = '/content/drive/MyDrive/Nhom5_HoaDon'
 CODE  = '/content/Nhom5_HoaDon_code'      # repo đã clone/pull
 import sys, subprocess; sys.path.insert(0, CODE)
-subprocess.run(['nvidia-smi'])             # kiểm tra có GPU T4
+
+def run_logged(command, **kwargs):
+    result = subprocess.run(command, capture_output=True, text=True, **kwargs)
+    print(f'[stdout]\n{(result.stdout or "(trống)")[-4000:]}', flush=True)
+    print(f'[stderr]\n{(result.stderr or "(trống)")[-4000:]}', file=sys.stderr, flush=True)
+    result.check_returncode()
+    return result
+
+run_logged(['nvidia-smi'])                 # kiểm tra có GPU T4
 # Trình cài đặt chạy lần lượt:
 # pip install -r requirements.txt
 # pip install --no-deps -r requirements-nodeps.txt
-subprocess.run([sys.executable, f'{CODE}/src/install_requirements.py'], check=True)
+run_logged([sys.executable, f'{CODE}/src/install_requirements.py'])
 ```
 
 ### 4.5. Thư viện
@@ -569,6 +577,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 09/12/2026: `03_B_val.ipynb` đo IoU, P/R và AP theo lớp. Quét 12 cấu hình ngưỡng chung từ hộp YOLO ở conf 0,10 với một batch VietOCR cho mỗi lề mỗi ảnh. So ngưỡng theo lớp nếu lỗi `TOTAL_COST` chỉ do thừa dòng dẫn đầu ở baseline. `02_A_val.ipynb` dùng Colab CPU riêng để cache train/val, chấm val và in 5 ví dụ sai mỗi trường. Cả hai notebook dừng ở **CẦN XÁC NHẬN – G8**. `04_C_prepare.ipynb` đo tokenizer trên toàn train, chạy thử 20 ảnh × 1 epoch, in ước tính thời gian train một epoch đầy đủ rồi dừng ở **CẦN XÁC NHẬN – G2**. Chưa chạy các notebook trong lượt này.
 - 09/12/2026: Leader chưa duyệt G8. B có 82 lỗi `TOTAL_COST` thuộc `sai_khac` và 6 lỗi chỉ do thừa dòng. Làm E2 bằng cùng ảnh `images_pre`, lề 3 px, chuyển BGR→RGB và ghép (a) cho hộp YOLO lẫn hộp GT. Giữ conf 0,25. A vòng 1/4 chỉ dùng train để lập danh sách ưu tiên và loại trừ, dùng lại cache val để chấm và đối chiếu với dự đoán ban đầu. GT chỉ gán bốn lớp nên các dòng âm không có nhãn, như “tiền khách trả”, được thống kê bổ sung từ cache OCR train ở ngoài hộp `TOTAL_COST`. Chờ hai báo cáo mới tại G8.
 - 09/12/2026: EM rất nhạy với khoảng trắng ngay cạnh dấu câu, ví dụ `Ngày bán:15/...` và `Ngày bán: 15/...`. Giữ R1 và định nghĩa các chỉ số ở mục 8. Ưu tiên CER khi diễn giải khoảng cách văn bản. Tiếp tục báo cáo EM theo tiêu chuẩn hiện hành.
+- 09/12/2026: Sau lỗi `header too large` ở `04_C_prepare.ipynb`, chuyển Donut-base sang tệp thật tại `models/donut_base` bằng `snapshot_download(local_dir=...)` với revision safetensors đã chốt. So kích thước với metadata Hub, kiểm tra bằng `safe_open` và cho phép tối đa hai lần tải lại khi tệp lỗi. Các notebook đều in đuôi stdout và stderr trước khi báo lỗi. Chờ `Run All` lại bước 5.1–5.3 trên Colab và dừng ở G2.
 - 08/12/2026: Thêm chế độ tự chạy ở mục 0, điều 11. Chế độ áp dụng khi người làm chính nói "Tiếp tục theo AGENTS.md" và có tám cổng xác nhận G1–G8.
 - …
 

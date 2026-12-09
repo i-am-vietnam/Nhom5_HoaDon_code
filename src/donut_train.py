@@ -1,12 +1,12 @@
-"""Huấn luyện Donut với checkpoint theo epoch và chọn theo macro F1 val."""
+"""Huấn luyện Donut với checkpoint last có thể tiếp tục và best theo val."""
 
 import argparse
-from datetime import datetime, timezone
 import gc
 import hashlib
 import json
 from pathlib import Path
 import random
+import re
 import shutil
 from statistics import mean
 from tempfile import TemporaryDirectory
@@ -20,6 +20,9 @@ from .donut_prepare import ensure_donut_base, load_base_model, parse_sequence
 from .evaluate import evaluate, load_jsonl, make_run_dir, write_csv
 
 IMAGE_SIZES = ((1280, 960), (960, 720))
+MIN_DRIVE_BYTES = 6_000_000_000
+VAL_INTERVAL = 2
+PATIENCE = 3
 
 
 def encoded_labels(tokenizer, rows):
@@ -135,6 +138,45 @@ def rank_score(summary):
     return [summary["macro_f1"], -summary["cer"] if summary["cer"] is not None else float("-inf")]
 
 
+def update_selection(best, stale, candidate):
+    improved_f1 = best is None or candidate["macro_f1"] > best["macro_f1"]
+    if best is None or rank_score(candidate) > rank_score(best):
+        best = candidate
+    return best, 0 if improved_f1 else stale + 1
+
+
+def drive_space(root):
+    # Colab phải kiểm tra quota của điểm gắn Drive, không phải đĩa VM /content.
+    mount = Path("/content/drive")
+    path = mount if root.resolve().is_relative_to(mount) else root
+    return shutil.disk_usage(path).free
+
+
+def storage_inventory(root):
+    print(f"Drive còn {drive_space(root) / 1e9:.2f} GB.", flush=True)
+    smoke_dirs = sorted((root / "models/donut").glob("smoke_*"))
+    smoke_total = 0
+    for path in smoke_dirs:
+        if path.is_dir() and not path.is_symlink():
+            size = sum(file.stat().st_size for file in path.rglob("*") if file.is_file())
+            smoke_total += size
+            print(f"Donut smoke: {size / 1e9:.2f} GB | {path}")
+    yolo_size = 0
+    yolo_count = 0
+    for path in sorted((root / "models/yolo").glob("*/weights")):
+        files = [file for file in path.glob("epoch*.pt")
+                 if file.is_file() and re.fullmatch(r"epoch\d+\.pt", file.name)]
+        if files:
+            size = sum(file.stat().st_size for file in files)
+            yolo_size += size
+            yolo_count += len(files)
+            print(f"YOLO checkpoint cũ: {len(files)} tệp, {size / 1e9:.2f} GB | {path}")
+    print(f"BAO CAO | Donut smoke tổng {smoke_total / 1e9:.2f} GB; "
+          f"YOLO {yolo_count} tệp epoch cũ, tổng {yolo_size / 1e9:.2f} GB.")
+    if smoke_total or yolo_count:
+        print("CẦN XÁC NHẬN – G3 trước khi xóa các bản cũ.")
+
+
 def stage_data(root, directory, smoke):
     metadata = root / "data/donut"
     full_train = load_jsonl(metadata / "metadata_train.jsonl")
@@ -159,35 +201,106 @@ def stage_data(root, directory, smoke):
     return train, val, full_train, signature
 
 
-def save_epoch(torch, path, model, processor, optimizer, scaler, state):
-    with TemporaryDirectory(prefix=".epoch-", dir=path.parent) as temp:
-        directory = Path(temp) / "checkpoint"
+def recover_checkpoint(path):
+    previous = path.with_name(f".{path.name}.previous")
+    staged = path.with_name(f".{path.name}.next")
+    if previous.exists():
+        if path.exists():
+            shutil.rmtree(previous)
+        else:
+            previous.rename(path)
+    if staged.exists():
+        shutil.rmtree(staged)
+
+
+def replace_checkpoint(path, write):
+    # Huấn luyện một tiến trình cho mỗi run. Cả hai lần đổi tên ở cùng thư mục Drive.
+    recover_checkpoint(path)
+    staged = path.with_name(f".{path.name}.next")
+    previous = path.with_name(f".{path.name}.previous")
+    staged.mkdir()
+    try:
+        write(staged)
+        if path.exists():
+            path.rename(previous)
+        staged.rename(path)
+    finally:
+        # Khôi phục bản cũ nếu đổi tên thất bại. Xóa bản cũ chỉ sau khi bản mới đã đổi tên.
+        recover_checkpoint(path)
+
+
+def resolve_resume(project, resume):
+    if not resume:
+        return None
+    project = project.resolve()
+    if resume is True:
+        runs = sorted(project.glob("train_*"), reverse=True)
+        candidates = [run / "last" for run in runs
+                      if (run / "last").is_dir() or (run / ".last.previous").is_dir()]
+        if not candidates:
+            raise FileNotFoundError(f"Không thấy checkpoint last/ của lượt train trong {project}.")
+        resume = candidates[0]
+    else:
+        resume = resume.resolve()
+    if (resume.name != "last" or resume.parent.parent != project
+            or not resume.parent.name.startswith("train_")):
+        raise ValueError("--resume cần models/donut/train_.../last của một lượt đầy đủ.")
+    recover_checkpoint(resume)
+    if not all((resume / name).is_file() for name in ("state.json", "training.pt")):
+        raise FileNotFoundError(f"Checkpoint chưa đủ dữ liệu tiếp tục: {resume}")
+    return resume
+
+
+def save_epoch(torch, path, model, processor, optimizer, scheduler, scaler, state):
+    def write(directory):
         model.save_pretrained(directory)  # Transformers 5 ghi trọng số safetensors mặc định.
         processor.save_pretrained(directory)
-        torch.save({"optimizer": optimizer.state_dict(), "scaler": scaler.state_dict()}, directory / "training.pt")
+        torch.save({"optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
+                    "scaler": scaler.state_dict()}, directory / "training.pt")
         (directory / "state.json").write_text(json.dumps(state, allow_nan=False, indent=2), encoding="utf-8")
-        if path.exists():
-            raise FileExistsError(path)
-        directory.rename(path)
+    replace_checkpoint(path, write)
+
+
+def publish_best(project, last, state):
+    best = state["best"]
+    if best is None or best["epoch"] != state["epoch"]:
+        return
+    path = project / "best"
+    if path.exists():
+        old = json.loads((path / "state.json").read_text(encoding="utf-8"))
+        # state.json của bản cũ chứa điểm trong khóa best.
+        if rank_score(best) <= rank_score(old.get("best", old)):
+            return
+
+    def write(directory):
+        shutil.copytree(last, directory, dirs_exist_ok=True, ignore=shutil.ignore_patterns("training.pt", "state.json"))
+        info = {**best, "size": state["size"], "max_length": state["max_length"], "run": last.parent.name}
+        (directory / "state.json").write_text(json.dumps(info, allow_nan=False, indent=2), encoding="utf-8")
+
+    replace_checkpoint(path, write)
 
 
 def run(root, *, smoke, resume, epochs, batch, accum, local):
+    project = (root / "models/donut").resolve()
+    if smoke and resume:
+        raise ValueError("--smoke dùng lượt riêng và bắt đầu từ Donut-base.")
+    resume = resolve_resume(project, resume)
+    recover_checkpoint(project / "best")
+    free = drive_space(root)
+    print(f"Drive còn {free / 1e9:.2f} GB. Cần ít nhất 6 GB trước khi huấn luyện.", flush=True)
+    if free < MIN_DRIVE_BYTES:
+        storage_inventory(root)
+        raise OSError("Drive còn dưới 6 GB. Dừng trước khi huấn luyện.")
+
     import torch
     from transformers import DonutProcessor, VisionEncoderDecoderModel
 
     if not torch.cuda.is_available():
         raise RuntimeError("Donut cần GPU CUDA để chạy fp16.")
-    if smoke and resume:
-        raise ValueError("--smoke dùng lượt riêng và bắt đầu từ Donut-base.")
-    project = root / "models/donut"
-    if resume:
-        resume = resume.resolve()
-        if not resume.is_relative_to(project.resolve()):
-            raise ValueError("--resume cần thư mục checkpoint dưới models/donut trên Drive.")
     run_dir = resume.parent if resume else make_run_dir(project, "smoke" if smoke else "train")
     logs = root / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    log = logs / f"donut_{run_dir.name}.jsonl"
+    log = logs / (f"donut_{run_dir.name}.jsonl" if smoke else f"donut_train_{run_dir.name}.jsonl")
 
     def record(**row):
         with log.open("a", encoding="utf-8") as stream:
@@ -207,15 +320,21 @@ def run(root, *, smoke, resume, epochs, batch, accum, local):
         last = resume
         start = state.get("epoch", 0)
         end = 1 if smoke else epochs
+        stale = state.get("val_without_f1_improvement", 0)
+        if resume:
+            publish_best(project, resume, state)
+        if stale >= PATIENCE:
+            print(f"BAO CAO | Donut đã dừng sớm ở epoch {start} | {resume} | log={log}")
+            return
         if start >= end:
             raise ValueError(f"Checkpoint đã ở epoch {start}; cần số epoch đích lớn hơn.")
         size = tuple(state.get("size", IMAGE_SIZES[0]))
         best = state.get("best")
-        model = optimizer = scaler = None
+        model = optimizer = scheduler = scaler = None
         base_dir = None
         for epoch in range(start + 1, end + 1):
+            begun = perf_counter()
             while True:
-                begun = perf_counter()
                 try:
                     if model is None:
                         if last:
@@ -227,10 +346,12 @@ def run(root, *, smoke, resume, epochs, batch, accum, local):
                         if max_length > model.decoder.config.max_position_embeddings:
                             raise ValueError(f"Đích dài {max_length} token vượt ngữ cảnh decoder.")
                         optimizer = torch.optim.AdamW(model.parameters(), lr=3e-5, foreach=False)
+                        scheduler = torch.optim.lr_scheduler.ConstantLR(optimizer, factor=1.0)
                         scaler = torch.amp.GradScaler("cuda")
                         if last:
                             training = torch.load(last / "training.pt", map_location="cpu", weights_only=True)
                             optimizer.load_state_dict(training["optimizer"])
+                            scheduler.load_state_dict(training["scheduler"])
                             scaler.load_state_dict(training["scaler"])
                             del training
                     torch.cuda.synchronize()
@@ -239,51 +360,51 @@ def run(root, *, smoke, resume, epochs, batch, accum, local):
                     torch.cuda.synchronize()
                     train_seconds = perf_counter() - epoch_start
                     validation = score_val(torch, model, processor, local_data, val, size, max_length) if (
-                        val and (epoch % 2 == 0 or epoch == end)) else None
+                        val and epoch % VAL_INTERVAL == 0) else None
+                    scheduler.step()
                     break
                 except RuntimeError as error:
                     if size != IMAGE_SIZES[0] or not is_oom(error):
                         raise
                     traceback.print_exc()
                     record(event="fallback_oom", epoch=epoch, old_size=size, size=IMAGE_SIZES[1], error=str(error))
-                model = optimizer = scaler = None
+                model = optimizer = scheduler = scaler = None
                 gc.collect()
                 torch.cuda.empty_cache()
                 size = IMAGE_SIZES[1]
-            checkpoint = run_dir / f"epoch_{epoch:03d}"
-            summary = None
+            checkpoint = run_dir / "last"
+            summary = em_by_field = results = None
             if validation:
                 scores, predictions = validation
                 summary = scores["summary"]
                 results = write_val(root, scores, predictions)
-                rank = rank_score(summary)
-                if best is None or rank > rank_score(best):
-                    best = {"macro_f1": summary["macro_f1"], "cer": summary["cer"], "checkpoint": str(checkpoint),
-                            "results": str(results)}
+                em_by_field = {row["field"]: row["exact_match"] for row in scores["per_field"]}
+                best, stale = update_selection(best, stale, {"epoch": epoch, "macro_f1": summary["macro_f1"],
+                                                              "cer": summary["cer"], "results": str(results)})
             height, width = size
             processor.image_processor.size = {"height": height, "width": width}
             state = {"epoch": epoch, "size": size, "max_length": max_length, "best": best, "signature": signature,
-                     "batch": batch, "accum": accum, "smoke": smoke}
-            save_epoch(torch, checkpoint, model, processor, optimizer, scaler, state)
+                     "batch": batch, "accum": accum, "smoke": smoke, "val_without_f1_improvement": stale}
+            save_epoch(torch, checkpoint, model, processor, optimizer, scheduler, scaler, state)
             last = checkpoint
             estimated_full = train_seconds * len(full_train) / len(train) if smoke else None
-            record(event="epoch", epoch=epoch, loss=loss, size=size, max_length=max_length, train_images=len(train),
-                   train_seconds=round(train_seconds, 2),
-                   estimated_full_epoch_seconds=round(estimated_full, 2) if estimated_full is not None else None,
-                   elapsed_seconds=round(perf_counter() - begun, 2), checkpoint=str(checkpoint),
-                   checkpoint_bytes=sum(path.stat().st_size for path in checkpoint.iterdir() if path.is_file()),
-                   val_macro_f1=summary["macro_f1"] if summary else None, val_cer=summary["cer"] if summary else None)
+            try:
+                publish_best(project, last, state)
+            finally:
+                record(event="epoch", epoch=epoch, loss=loss, size=size, max_length=max_length, train_images=len(train),
+                       train_seconds=round(train_seconds, 2),
+                       estimated_full_epoch_seconds=round(estimated_full, 2) if estimated_full is not None else None,
+                       elapsed_seconds=round(perf_counter() - begun, 2), checkpoint=str(checkpoint),
+                       checkpoint_bytes=sum(path.stat().st_size for path in checkpoint.rglob("*") if path.is_file()),
+                       drive_free_bytes=drive_space(root), val_macro_f1=summary["macro_f1"] if summary else None,
+                       val_cer=summary["cer"] if summary else None, val_exact_match_by_field=em_by_field,
+                       val_results=str(results) if results else None, val_without_f1_improvement=stale)
+            if stale >= PATIENCE:
+                record(event="early_stop", epoch=epoch, val_without_f1_improvement=stale)
+                break
         if best:
-            output = project / "best"
-            if not output.exists():
-                with TemporaryDirectory(prefix=".best-", dir=project) as temp:
-                    staged = Path(temp) / "checkpoint"
-                    shutil.copytree(best["checkpoint"], staged, ignore=shutil.ignore_patterns("training.pt"))
-                    staged.rename(output)
-            else:
-                print(f"Đã có thư mục {output}. Checkpoint tốt nhất của lượt mới ở {best['checkpoint']}.")
             print(f"Checkpoint tốt nhất lượt này: {best}")
-        print(f"BAO CAO | Donut: {len(train)} ảnh train; epoch {end}; cỡ {size}; loss={loss:.5f}; log={log}")
+        print(f"BAO CAO | Donut: {len(train)} ảnh train; epoch {epoch}; cỡ {size}; loss={loss:.5f}; log={log}")
         if smoke:
             print(f"Ước tính một epoch đầy đủ ({len(full_train)} ảnh): {estimated_full / 60:.1f} phút. "
                   "Dựa trên thời gian huấn luyện thử, chưa gồm chấm val và ghi checkpoint.")
@@ -296,11 +417,16 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--smoke", action="store_true")
     mode.add_argument("--full", action="store_true")
-    mode.add_argument("--resume", type=Path, metavar="CHECKPOINT_DIR")
+    mode.add_argument("--resume", nargs="?", const=True, type=Path, metavar="LAST_DIR",
+                      help="Tiếp tục từ last/ đã chỉ định hoặc lượt train gần nhất.")
+    mode.add_argument("--inventory", action="store_true", help="In dung lượng Drive và checkpoint cũ, chỉ đọc.")
     parser.add_argument("--epochs", type=int, choices=range(1, 31), default=30, metavar="1–30")
     parser.add_argument("--batch", type=int, choices=(1, 2), default=1)
     parser.add_argument("--accum", type=int, choices=range(4, 9), default=8)
     args = parser.parse_args()
+    if args.inventory:
+        storage_inventory(args.drive_root)
+        return
     run(args.drive_root, smoke=args.smoke, resume=args.resume, epochs=args.epochs, batch=args.batch,
         accum=args.accum, local=args.local)
 

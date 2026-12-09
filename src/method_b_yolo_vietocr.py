@@ -66,7 +66,7 @@ def make_reader(cache):
     return SafePredictor()
 
 
-def crop_boxes(image, detections, margin):
+def crop_boxes(image, detections, margin, *, vertical_margin=None, scale_horizontal=False):
     width, height = image.size
     boxes, crops = [], []
     for coords, field_id, confidence in detections:
@@ -75,8 +75,10 @@ def crop_boxes(image, detections, margin):
         y1, y2 = (max(0, min(height, value)) for value in (y1, y2))
         if x2 <= x1 or y2 <= y1:
             raise ValueError(f"Hộp YOLO rỗng sau khi giới hạn theo ảnh: {coords}")
-        region = (max(0, math.floor(x1) - margin), max(0, math.floor(y1) - margin),
-                  min(width, math.ceil(x2) + margin), min(height, math.ceil(y2) + margin))
+        horizontal = margin * (y2 - y1) if scale_horizontal else margin
+        vertical = margin if vertical_margin is None else vertical_margin
+        region = (max(0, math.floor(x1 - horizontal)), max(0, math.floor(y1 - vertical)),
+                  min(width, math.ceil(x2 + horizontal)), min(height, math.ceil(y2 + vertical)))
         crops.append(image.crop(region))
         boxes.append({"label": FIELDS[field_id], "bbox": [x1, y1, x2, y2], "conf": confidence})
     return boxes, crops
@@ -88,11 +90,12 @@ def detect(image, detector, conf, imgsz):
                     detections.conf.cpu().tolist(), strict=True))
 
 
-def recognize_regions(image, reader, detections, margin, *, observe=None):
+def recognize_regions(image, reader, detections, margin, *, observe=None, vertical_margin=None, scale_horizontal=False):
     if not detections:
         return []
     rgb = Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
-    boxes, crops = crop_boxes(rgb, detections, margin)
+    boxes, crops = crop_boxes(rgb, detections, margin, vertical_margin=vertical_margin,
+                             scale_horizontal=scale_horizontal)
     for box, text in zip(boxes, reader.predict_batch(crops), strict=True):
         box["text"] = text
     if observe is not None:

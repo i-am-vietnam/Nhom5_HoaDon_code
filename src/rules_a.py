@@ -3,6 +3,8 @@
 import re
 from statistics import mean
 
+from rapidfuzz import fuzz, process
+
 from .config import FIELDS
 from .evaluate import without_diacritics
 from .text_utils import clean, join_lines, vertical_overlap
@@ -20,6 +22,8 @@ ADDRESS = re.compile(r"\b(?:dia\s+chi|d/c|dc|duong|phuong|quan|tinh|huyen|thanh\
                      r"\b(?:p|q|tp)\s*\.|\bso\s+\d+\b")
 HEADER_STOP = re.compile(r"\b(?:ma\s+so\s+thue|mst|sdt|dien\s+thoai|tel|hotline|hoa\s+don|"
                          r"receipt|invoice)\b|(?<!\d)(?:\+?84|0)(?:[ .-]*\d){8,11}(?!\d)")
+ADDRESS_ROUND2 = re.compile(r"\b(?:vm\+|qnh\b|so\s*#|qh\b|kp\b|thon\b|hem\b)")
+TIMESTAMP_PREFIX = re.compile(r"\b(?:ngay|thoi\s+gian|gio)\b")
 
 
 def normalized(text):
@@ -41,6 +45,32 @@ def bbox(quad):
 
 def same_row(first, second):
     return vertical_overlap(*first["bbox"][1::2], *second["bbox"][1::2]) >= 0.5
+
+
+def address_pattern(text):
+    return ADDRESS.search(text) or ADDRESS_ROUND2.search(text)
+
+
+def trim_timestamp(text):
+    folded, offsets = [], []
+    for index, char in enumerate(text):
+        letters = without_diacritics(char).lower()
+        folded.append(letters)
+        offsets.extend([index] * len(letters))
+    token = TIMESTAMP_PREFIX.search("".join(folded))
+    return text[offsets[token.start()]:] if token and text[:offsets[token.start()]].strip() else text
+
+
+def dictionary_seller(items, names, excluded):
+    choices = tuple(names)
+    matches = []
+    for item in items:
+        if item in excluded or HEADER_STOP.search(item["search"]):
+            continue
+        hit = process.extractOne(item["search"], choices, scorer=fuzz.ratio, score_cutoff=80)
+        if hit is not None:
+            matches.append((hit[1], item))
+    return max(matches, key=lambda match: match[0])[1] if matches else None
 
 
 def total_lines(lines, height, profile):
@@ -83,11 +113,21 @@ def assign_fields(lines, image_size, profile=None):
     numeric = [line for line in items if line not in total and (DATE.search(line["search"]) or CLOCK.search(line["search"]))]
     time = numeric + [line for line in items if line not in total and TIME_KEY.search(line["search"])
                       and not re.search(r"\d", line["search"]) and any(same_row(line, other) for other in numeric)]
+    round2 = profile is not None and "seller_dictionary" in profile
+    seller = None
+    if round2:
+        seller = dictionary_seller(items, profile["seller_dictionary"], time + total)
+        if seller is None:
+            seller = next((line for line in items if line["y"] <= 0.25 * height and line not in time and line not in total
+                           and not HEADER_STOP.search(line["search"]) and not address_pattern(line["search"])
+                           and any(char.isalpha() for char in line["text"])), None)
 
     address = []
     for line in items:
         if line["y"] > 0.42 * height or HEADER_STOP.search(line["search"]):
             break
+        if line is seller:
+            continue
         if line in time or line in total:
             if address:
                 break
@@ -97,12 +137,15 @@ def assign_fields(lines, image_size, profile=None):
             gap = line["bbox"][1] - previous[3]
             if gap > max(1.5 * (previous[3] - previous[1]), 0.03 * height):
                 break
-        if address or ADDRESS.search(line["search"]):
+        if address or (address_pattern(line["search"]) if round2 else ADDRESS.search(line["search"])):
             address.append(line)
 
-    seller = next((line for line in items if line["y"] <= 0.25 * height and line not in address
-                   and line not in time and line not in total and not HEADER_STOP.search(line["search"])
-                   and any(char.isalpha() for char in line["text"])), None)
+    if not round2:
+        seller = next((line for line in items if line["y"] <= 0.25 * height and line not in address
+                       and line not in time and line not in total and not HEADER_STOP.search(line["search"])
+                       and any(char.isalpha() for char in line["text"])), None)
+    else:
+        time = [dict(line, text=trim_timestamp(line["text"])) for line in time]
     groups = dict(zip(FIELDS, ([seller] if seller else [], address, time, total), strict=True))
     fields = {field: join_lines(group, quad=[line["polygon"] for line in group], image_center=(width / 2, height / 2))
               for field, group in groups.items()}

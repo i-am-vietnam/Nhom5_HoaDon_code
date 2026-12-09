@@ -107,12 +107,12 @@ def join_detections(boxes):
     return {field: join_lines([box for box in boxes if box["label"] == field]) for field in FIELDS}
 
 
-def infer(path, detector, reader, conf, margin, imgsz):
+def infer(path, detector, reader, conf, margin, imgsz, *, vertical_margin=None):
     image = read_image(path)
     detections = detect(image, detector, conf, imgsz)
     if not detections:
         return dict.fromkeys(FIELDS), []
-    boxes = recognize_regions(image, reader, detections, margin)
+    boxes = recognize_regions(image, reader, detections, margin, vertical_margin=vertical_margin)
     return join_detections(boxes), boxes
 
 

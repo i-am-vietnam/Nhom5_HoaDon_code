@@ -77,17 +77,20 @@ def is_oom(error):
     return type(error).__name__ == "OutOfMemoryError" or ("out of memory" in message and "cuda" in message)
 
 
+def predict_fields(torch, model, processor, directory, key, size, max_length):
+    with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
+        ids = model.generate(pixel_values=pixel_values(processor, directory, [key], size),
+                             max_new_tokens=max_length, do_sample=False, num_beams=1)
+    sequence = processor.tokenizer.decode(ids[0, 1:].tolist(), skip_special_tokens=False,
+                                          clean_up_tokenization_spaces=False)
+    return parse_sequence(sequence)
+
+
 def score_val(torch, model, processor, directory, gt, size, max_length):
-    tokenizer = processor.tokenizer
     model.eval()
 
-    @torch.inference_mode()
     def predict(key):
-        with torch.autocast("cuda", dtype=torch.float16):
-            ids = model.generate(pixel_values=pixel_values(processor, directory, [key], size),
-                                 max_new_tokens=max_length, do_sample=False, num_beams=1)
-        sequence = tokenizer.decode(ids[0, 1:].tolist(), skip_special_tokens=False, clean_up_tokenization_spaces=False)
-        return parse_sequence(sequence)
+        return predict_fields(torch, model, processor, directory, key, size, max_length)
 
     for key in list(gt)[:10]:
         try:

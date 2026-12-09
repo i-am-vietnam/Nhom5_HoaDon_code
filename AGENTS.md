@@ -282,6 +282,7 @@ MyDrive/Nhom5_HoaDon/
  "latency_ms": 412.5, "error": null}
 ```
 - `fields` là giá trị **thô trước chuẩn hóa nghiệp vụ**.
+- `latency_ms` có thể là `null` ở lượt val dùng cache không đo độ trễ. Lượt test ghi số đo thực tế.
 - `boxes`: A ghi hộp của các dòng đã gán trường; B ghi hộp YOLO; C để `[]`.
 - Ảnh lỗi: `fields` toàn `null`, `error` ghi lý do. **Không được bỏ ảnh khỏi file.**
 
@@ -524,16 +525,16 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 1.4 Tiền xử lý | Leader duyệt | 08/12/2026 | Chốt T=5%, m=6% từ lượt `g4_20261208T125634046377Z`. |
 | 1.5 GT jsonl | Leader duyệt, chờ chép | 08/12/2026 | Nhãn `gt_v0` trước kiểm tra H1. G3 đã cho phép chép. Ba danh sách split hiện có khớp đúng thứ tự GT của revision đã duyệt. |
 | 1.6 Xuất bảng kiểm tra nhãn | G4 đã duyệt | 08/12/2026 | Workbook ảnh nhúng đã gửi H1. |
-| 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Đang chờ H1 | 08/12/2026 | Hạn 10/12/2026. |
+| 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Đang chờ H1 | 09/12/2026 | Hạn 10/12/2026. Đã chuẩn bị `src.review_gt` để kiểm tra bảng, tạo ứng viên `gt_v1` và chấm lại A/B val trước G3. |
 | 2.1–2.3 Bộ chấm + E0 | Đã xong cục bộ | 08/12/2026 | Bộ chấm trích xuất và khoanh vùng đã qua kiểm thử. Gọi Ultralytics val khi có checkpoint và YAML tương ứng. |
-| 3 Phương pháp A (val) | G8 chưa duyệt | 09/12/2026 | Val đầu macro F1 0,019. `02_A_val.ipynb` dùng cache hiện có để chấm vòng luật 1/4. |
+| 3 Phương pháp A (val) | G8 đã duyệt | 09/12/2026 | Khóa luật vòng 2. Chờ chạy `05_val_official.ipynb` trên Colab CPU. |
 | 4.1–4.2 Dữ liệu và huấn luyện YOLO | Đã xong | 09/12/2026 | `models/yolo/best.pt`. Dừng sớm khoảng 53 epoch, imgsz=960, không OOM. Leader đã xem hình kết quả và ma trận nhầm lẫn. |
-| 4.3–4.5 Suy luận YOLO + VietOCR | G8 chưa duyệt | 09/12/2026 | Val đầu IoU 0,85, mAP50 0,88, macro F1 0,23, CER 0,30. `03_B_val.ipynb` chạy E2 và chẩn đoán ở ngưỡng cố định. |
-| 4 Phương pháp B (val) | Chưa làm | | imgsz, conf đã chọn: |
+| 4.3–4.5 Suy luận YOLO + VietOCR | G8 đã duyệt | 09/12/2026 | Đã chạy E2 và quét lề từ hộp YOLO lưu đệm. |
+| 4 Phương pháp B (val) | G8 đã duyệt | 09/12/2026 | Khóa imgsz 960, conf 0,40, lề ngang 3 px và dọc 2 px. Chờ notebook chính thức dùng cache. |
 | 5.1–5.3 Chuẩn bị và huấn luyện Donut | Chờ chạy thử và G2 | 09/12/2026 | `04_C_prepare.ipynb` đo `<unk>` toàn train và in ước tính thời gian từ lượt thử 20 ảnh. |
-| 6.1 Khóa v1.0 | Chưa làm | | |
-| 6.2–6.3 Chạy test | Chưa làm | | |
-| 7 Chuẩn hóa, xuất JSON/CSV | Chưa làm | | |
+| 6.1 Khóa v1.0 | Chờ C, gt_v1 và G5 | 09/12/2026 | Chưa gắn tag. Notebook có chế độ ghi biên bản cấu hình sau khi có tag và xác nhận. |
+| 6.2–6.3 Chạy test | Đã chuẩn bị notebook | 09/12/2026 | `06_test.ipynb` có chốt G5. Chưa chạy trên Colab. |
+| 7 Chuẩn hóa, xuất JSON/CSV | 7.1 đã kiểm thử cục bộ | 09/12/2026 | Đã thử tám chuỗi mẫu. Chưa xuất từ dự đoán test. |
 | 8 Phân tích E2/E3/lỗi | Chưa làm | | |
 | 9 Báo cáo, slide | Chưa làm | | |
 
@@ -580,14 +581,19 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 09/12/2026: Sau lỗi `header too large` ở `04_C_prepare.ipynb`, chuyển Donut-base sang tệp thật tại `models/donut_base` bằng `snapshot_download(local_dir=...)` với revision safetensors đã chốt. So kích thước với metadata Hub, kiểm tra bằng `safe_open` và cho phép tối đa hai lần tải lại khi tệp lỗi. Các notebook đều in đuôi stdout và stderr trước khi báo lỗi. Chờ `Run All` lại bước 5.1–5.3 trên Colab và dừng ở G2.
 - 09/12/2026: G8 vòng duyệt 2. E2 val có CER VietOCR 0,1705 với hộp GT và 0,3063 với hộp YOLO. Leader xác nhận đúng hệ tọa độ, đúng chuyển BGR→RGB và lỗi chỉ do thứ tự xấp xỉ 0. Donut train giảm `<unk>` từ 8,31% xuống 0% sau khi thêm 240 token, `max_length=164`. Nhãn MC-OCR có từ lặp như `Tổng cộng cộng`, `MINIMART ANANAN`, `Phú Thị Thị`. Chờ H1 và bản `gt_v1`.
 - 09/12/2026: A vòng 2/4 dùng từ điển SELLER có tần suất từ 3 trong GT train và RapidFuzz ratio từ 80 sau bỏ dấu. Chỉ dùng cache để chấm A và so vòng 0/1/2. B dùng hộp YOLO đã lưu từ E2 để quét 16 cấu hình lề ngang/dọc và confidence trên val. Xếp theo macro F1 rồi CER, lưu đề xuất và chưa gắn tag. Chạy A trên CPU và B trên GPU sau Donut smoke. Cả hai chờ G8.
+- 09/12/2026: Leader duyệt G8 cho A và B. A khóa luật vòng 2 (macro F1 0,1672, CER 0,4896). RapidOCR Latin thường mất dấu và khoảng trắng nên dừng vòng 3–4 để tránh khớp quá mức với val. B khóa lề ngang 3 px, dọc 2 px, confidence 0,40 (macro F1 0,2277, CER 0,2951). Nới thêm lề ngang làm kết quả giảm. Leader quy lỗi cắt hụt cho hộp YOLO.
+- 09/12/2026: `05_val_official.ipynb` dùng luật A vòng 2 và đầu ra lưu đệm của B đúng cấu hình, đối chiếu hai chỉ số G8 và chấm vào `results/runs/`. Nếu tệp chính thức đã có bản khác, chờ G3 để sao lưu và công bố. Độ trễ của hai lượt cache để trống. Chưa chạy trên Drive.
+- 09/12/2026: `src.review_gt` đọc bảng H1, đếm theo mã lỗi và chỉ áp dụng sửa giá trị đầy đủ trong `ghi_chu` cho dòng có `loi_nhan` khác OK. Ghi mỗi trường trên một dòng, ví dụ `SELLER: Cửa hàng ABC`, và dùng `null` để xóa giá trị trường. Với ANH_HONG, ghi `GIU_NGUYEN` nếu đã xác minh cần giữ nhãn. Sửa nhãn văn bản, giữ hình học hộp. Chờ bảng H1 rồi tạo ứng viên trong `revisions/`, chấm lại A/B val và dừng ở G3. Chỉ sau khi leader duyệt, dùng `python -m src.review_gt --promote <thư_mục_ứng_viên> --confirm-g3` để sao lưu GT cũ và đưa bản duyệt vào `data/gt/`.
+- 09/12/2026: `06_test.ipynb` chờ cả tag `v1.0` và xác nhận G5. B và C dùng GPU T4, A dùng ONNX Runtime CPU. Ba phương pháp ưu tiên cùng 10 ảnh val đầu để làm nóng, có thể lấy ảnh val tiếp theo khi gặp ảnh lỗi. Lượt đo xử lý từng ảnh test một lần. Phép tính mAP của bộ chấm chạy riêng qua Ultralytics. Biên bản khóa và `src_v1.0.zip` lưu ở `logs/` khi thực hiện 6.1. Chưa gắn tag vì còn chờ C và `gt_v1`.
+- 09/12/2026: 7.1 dùng ngày trước tháng, kiểm tra ngày hợp lệ và giữ nguyên chuỗi thô khi xuất. `36,490.00` thành 36.490 VND. `6.500.00` trả `null` với cờ `amount_uncertain` vì dùng cùng dấu cho hai vai trò.
 - 08/12/2026: Thêm chế độ tự chạy ở mục 0, điều 11. Chế độ áp dụng khi người làm chính nói "Tiếp tục theo AGENTS.md" và có tám cổng xác nhận G1–G8.
 - …
 
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|
-| A. PP-OCR + luật | val | | | | | |
-| B. YOLOv8 + VietOCR | val | | | | | |
+| A. PP-OCR + luật | val | 0,4896 | 0,1672 | | | |
+| B. YOLOv8 + VietOCR | val | 0,2951 | 0,2277 | | | |
 | C. Donut | val | | | | | |
 | A | test | | | | | |
 | B | test | | | | | |

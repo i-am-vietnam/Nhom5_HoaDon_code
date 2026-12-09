@@ -11,9 +11,18 @@ from .evaluate import load_jsonl
 from .prepare_data import write_new
 
 
+def load_checkpoint(checkpoint):
+    from transformers import DonutProcessor, VisionEncoderDecoderModel
+
+    state = json.loads((checkpoint / "state.json").read_text(encoding="utf-8"))
+    processor = DonutProcessor.from_pretrained(checkpoint, local_files_only=True)
+    model = VisionEncoderDecoderModel.from_pretrained(checkpoint, use_safetensors=True, local_files_only=True)
+    return model, processor, tuple(state["size"]), state["max_length"]
+
+
 def run(root, checkpoint, output):
     import torch
-    from transformers import DonutProcessor, VisionEncoderDecoderModel
+    from transformers import DonutProcessor
 
     if not torch.cuda.is_available():
         raise RuntimeError("Suy luận Donut theo mục 8.5 cần GPU CUDA.")
@@ -25,11 +34,7 @@ def run(root, checkpoint, output):
         max_length = min(256, model.decoder.config.max_position_embeddings)
         print("Chế độ kiểm tra Donut-base chưa tinh chỉnh.", flush=True)
     else:
-        state = json.loads((checkpoint / "state.json").read_text(encoding="utf-8"))
-        processor = DonutProcessor.from_pretrained(checkpoint, local_files_only=True)
-        model = VisionEncoderDecoderModel.from_pretrained(checkpoint, use_safetensors=True, local_files_only=True)
-        size = tuple(state["size"])
-        max_length = state["max_length"]
+        model, processor, size, max_length = load_checkpoint(checkpoint)
     gt = load_jsonl(root / "data/gt/gt_val.jsonl")
     scores, predictions = score_val(torch, model.to("cuda"), processor, root / "data/images_pre", gt, size, max_length)
     directory = write_val(root, scores, predictions)

@@ -4,6 +4,7 @@ import argparse
 import gc
 import hashlib
 import json
+import math
 from pathlib import Path
 import random
 import re
@@ -21,6 +22,7 @@ from .evaluate import evaluate, load_jsonl, make_run_dir, write_csv
 
 IMAGE_SIZES = ((1280, 960), (960, 720))
 MIN_DRIVE_BYTES = 6_000_000_000
+DRIVE_DROP_WARNING_BYTES = 2_000_000_000
 VAL_INTERVAL = 2
 PATIENCE = 3
 
@@ -82,8 +84,9 @@ def is_oom(error):
 
 def predict_fields(torch, model, processor, directory, key, size, max_length):
     with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
+        # Ghi đè max_length cũ trong checkpoint sau khi Transformers nạp mặc định.
         ids = model.generate(pixel_values=pixel_values(processor, directory, [key], size),
-                             max_new_tokens=max_length, do_sample=False, num_beams=1)
+                             max_length=None, max_new_tokens=max_length, do_sample=False, num_beams=1)
     sequence = processor.tokenizer.decode(ids[0, 1:].tolist(), skip_special_tokens=False,
                                           clean_up_tokenization_spaces=False)
     return parse_sequence(sequence)
@@ -150,6 +153,29 @@ def drive_space(root):
     mount = Path("/content/drive")
     path = mount if root.resolve().is_relative_to(mount) else root
     return shutil.disk_usage(path).free
+
+
+def previous_epoch_free(log, epoch):
+    if not log.is_file():
+        return None
+    for line in reversed(log.read_text(encoding="utf-8").splitlines()):
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue  # Tiến trình cũ có thể bị ngắt khi đang ghi dòng cuối.
+        if isinstance(row, dict) and row.get("event") == "epoch" and row.get("epoch") == epoch:
+            free = row.get("drive_free_bytes")
+            return free if type(free) is int and free >= 0 else None
+    return None
+
+
+def drive_epoch_metrics(previous, free):
+    drop = previous - free if previous is not None else None
+    warning = None
+    if drop is not None and drop > DRIVE_DROP_WARNING_BYTES:
+        warning = (f"CẢNH BÁO: Drive giảm {drop / 1e9:.2f} GB so với epoch trước. "
+                   "Kiểm tra Thùng rác Drive và các tệp mới.")
+    return {"drive_free_bytes": free, "drive_free_drop_bytes": drop, "drive_warning": warning}
 
 
 def storage_inventory(root):
@@ -261,16 +287,44 @@ def save_epoch(torch, path, model, processor, optimizer, scheduler, scaler, stat
     replace_checkpoint(path, write)
 
 
-def publish_best(project, last, state):
+def read_best_score(path):
+    metadata = path / "state.json"
+    if not metadata.is_file():
+        return None
+    try:
+        state = json.loads(metadata.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return None
+    if not isinstance(state, dict):
+        return None
+    # state.json của bản cũ chứa điểm trong khóa best.
+    score = state.get("best", state)
+    if not isinstance(score, dict) or "cer" not in score:
+        return None
+    f1, cer = score.get("macro_f1"), score["cer"]
+    if type(f1) not in (int, float) or not 0 <= f1 <= 1:
+        return None
+    if cer is not None and (type(cer) not in (int, float) or cer < 0 or not math.isfinite(cer)):
+        return None
+    size, max_length = state.get("size"), state.get("max_length")
+    if (not isinstance(size, list) or len(size) != 2 or any(type(side) is not int or side <= 0 for side in size)
+            or type(max_length) is not int or max_length <= 0):
+        return None
+    return score
+
+
+def publish_best(project, last, state, *, resuming=False):
     best = state["best"]
-    if best is None or best["epoch"] != state["epoch"]:
+    if best is None or (not resuming and best["epoch"] != state["epoch"]):
         return
     path = project / "best"
-    if path.exists():
-        old = json.loads((path / "state.json").read_text(encoding="utf-8"))
-        # state.json của bản cũ chứa điểm trong khóa best.
-        if rank_score(best) <= rank_score(old.get("best", old)):
-            return
+    old = read_best_score(path)
+    if old is not None and rank_score(best) <= rank_score(old):
+        return
+    if best["epoch"] != state["epoch"]:
+        print(f"CẢNH BÁO: Không thể khôi phục best epoch {best['epoch']} từ last epoch {state['epoch']}.",
+              flush=True)
+        return
 
     def write(directory):
         shutil.copytree(last, directory, dirs_exist_ok=True, ignore=shutil.ignore_patterns("training.pt", "state.json"))
@@ -278,6 +332,8 @@ def publish_best(project, last, state):
         (directory / "state.json").write_text(json.dumps(info, allow_nan=False, indent=2), encoding="utf-8")
 
     replace_checkpoint(path, write)
+    if resuming:
+        print(f"Đã khôi phục best epoch {best['epoch']} từ {last}.", flush=True)
 
 
 def run(root, *, smoke, resume, epochs, batch, accum, local):
@@ -314,20 +370,21 @@ def run(root, *, smoke, resume, epochs, batch, accum, local):
         state = json.loads((resume / "state.json").read_text(encoding="utf-8")) if resume else {}
         if resume and (state["signature"] != signature or state["smoke"] or (batch, accum) != (state["batch"], state["accum"])):
             raise ValueError("Checkpoint khác dữ liệu hoặc cấu hình batch/accum của lượt hiện tại.")
-        processor = DonutProcessor.from_pretrained(resume or root / "data/donut/processor", local_files_only=True)
-        labels, max_length = encoded_labels(processor.tokenizer, full_train)
-        labels = {key: labels[key] for key in train}
         last = resume
         start = state.get("epoch", 0)
         end = 1 if smoke else epochs
         stale = state.get("val_without_f1_improvement", 0)
+        previous_free = previous_epoch_free(log, start) if resume else None
         if resume:
-            publish_best(project, resume, state)
+            publish_best(project, resume, state, resuming=True)
         if stale >= PATIENCE:
             print(f"BAO CAO | Donut đã dừng sớm ở epoch {start} | {resume} | log={log}")
             return
         if start >= end:
             raise ValueError(f"Checkpoint đã ở epoch {start}; cần số epoch đích lớn hơn.")
+        processor = DonutProcessor.from_pretrained(resume or root / "data/donut/processor", local_files_only=True)
+        labels, max_length = encoded_labels(processor.tokenizer, full_train)
+        labels = {key: labels[key] for key in train}
         size = tuple(state.get("size", IMAGE_SIZES[0]))
         best = state.get("best")
         model = optimizer = scheduler = scaler = None
@@ -391,14 +448,17 @@ def run(root, *, smoke, resume, epochs, batch, accum, local):
             try:
                 publish_best(project, last, state)
             finally:
+                free = drive_space(root)
                 record(event="epoch", epoch=epoch, loss=loss, size=size, max_length=max_length, train_images=len(train),
                        train_seconds=round(train_seconds, 2),
                        estimated_full_epoch_seconds=round(estimated_full, 2) if estimated_full is not None else None,
                        elapsed_seconds=round(perf_counter() - begun, 2), checkpoint=str(checkpoint),
                        checkpoint_bytes=sum(path.stat().st_size for path in checkpoint.rglob("*") if path.is_file()),
-                       drive_free_bytes=drive_space(root), val_macro_f1=summary["macro_f1"] if summary else None,
+                       val_macro_f1=summary["macro_f1"] if summary else None,
                        val_cer=summary["cer"] if summary else None, val_exact_match_by_field=em_by_field,
-                       val_results=str(results) if results else None, val_without_f1_improvement=stale)
+                       val_results=str(results) if results else None, val_without_f1_improvement=stale,
+                       **drive_epoch_metrics(previous_free, free))
+                previous_free = free
             if stale >= PATIENCE:
                 record(event="early_stop", epoch=epoch, val_without_f1_improvement=stale)
                 break

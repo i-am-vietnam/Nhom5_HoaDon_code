@@ -531,7 +531,8 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 4.1–4.2 Dữ liệu và huấn luyện YOLO | Đã xong | 09/12/2026 | `models/yolo/best.pt`. Dừng sớm khoảng 53 epoch, imgsz=960, không OOM. Leader đã xem hình kết quả và ma trận nhầm lẫn. |
 | 4.3–4.5 Suy luận YOLO + VietOCR | G8 đã duyệt | 09/12/2026 | Đã chạy E2 và quét lề từ hộp YOLO lưu đệm. |
 | 4 Phương pháp B (val) | G8 đã duyệt | 09/12/2026 | Khóa imgsz 960, conf 0,40, lề ngang 3 px và dọc 2 px. Chờ notebook chính thức dùng cache. |
-| 5.1–5.3 Chuẩn bị và huấn luyện Donut | G2 đã đạt, chờ bật RUN_FULL | 09/12/2026 | Smoke 20 ảnh đạt với 1280×960, ước tính 6,6 phút/epoch train, checkpoint 2,43 GB. Đã chuẩn bị kiểm kê Drive và chính sách lưu mới. |
+| 5.1–5.4 Chuẩn bị, huấn luyện và chọn checkpoint Donut | Huấn luyện xong | 10/12/2026 | Dừng sớm ở epoch 18. Chọn epoch 12 theo macro F1 val. |
+| 5.5 Dự đoán C chính thức trên val | Chờ chạy notebook G8 | 10/12/2026 | `04_C_val.ipynb` chấm C, phân loại lỗi trên val và lập bảng A/B/C. |
 | 6.1 Khóa v1.0 | Chờ C, gt_v1 và G5 | 09/12/2026 | Chưa gắn tag. Notebook có chế độ ghi biên bản cấu hình sau khi có tag và xác nhận. |
 | 6.2–6.3 Chạy test | Đã chuẩn bị notebook | 09/12/2026 | `06_test.ipynb` có chốt G5. Chưa chạy trên Colab. |
 | 7 Chuẩn hóa, xuất JSON/CSV | 7.1 đã kiểm thử cục bộ | 09/12/2026 | Đã thử tám chuỗi mẫu. Chưa xuất từ dự đoán test. |
@@ -585,6 +586,9 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 09/12/2026: Leader báo Donut treo sau log epoch 4 khi ghi epoch 5, với dung lượng Drive còn 8,71 → 8,08 → 5,65 GB. Thay chính sách lưu: cập nhật từng tệp trọng số, processor và `state.json` ngay trong `last/` và `best/`. Trạng thái optimizer, scheduler và scaler chỉ lưu dưới `/content/.nhom5-donut-state/`. Khi mất ổ cục bộ, tiếp tục từ trọng số và số epoch trên Drive, khởi tạo lại trạng thái huấn luyện và ghi cảnh báo. Chốt dung lượng 3 GB trước mỗi lần ghi và tiến trình ghi riêng có giới hạn 10 phút. Nếu gián đoạn giữa lúc ghi, dấu `.checkpoint-writing` chặn đọc bản dở. Tệp `training.pt` từ phiên bản cũ vẫn chờ G3 nếu cần xóa.
 - 09/12/2026: Trước khi tiếp tục Donut, dùng `--check-resume` hoặc bật `CHECK_RESUME_ONLY` để in epoch và macro F1 val của `last/`, `best/` và kiểm tra trọng số `last/` bằng `safe_open`. Sau khi dọn Thùng rác, bật `RUN_FULL` và `RESUME_LATEST`. Agent không chạy lại huấn luyện.
 - 09/12/2026: Đã đối chiếu metadata thực trên Drive của `last/` và `best/`. Cả hai ở epoch 4, macro F1 val 0,2955 và CER 0,3872. Bản sao tạm của trọng số `last/` có 810.086.552 byte, mở được bằng `safe_open` với 483 tensor. Chưa tiếp tục huấn luyện.
+- 10/12/2026: Leader báo Donut dừng sớm ở epoch 18. Chọn checkpoint epoch 12 tại `models/donut/best/` theo mục 5.4, macro F1 val 0,3353 và CER 0,2780. Epoch 10 đạt CER thấp nhất 0,2299. Giữ tiêu chí macro F1. Optimizer khởi tạo lại ở epoch 5 khi tiếp tục giữa hai phiên Colab.
+- 10/12/2026: `04_C_val.ipynb` chuẩn bị G8. Dự đoán chính thức C và chuỗi sinh thô được ghi riêng. Bảng so sánh chấm tất cả phương pháp trên cùng `gt_val.jsonl`. Báo cáo đếm parse_fail, lưu tối đa 5 ví dụ sai mỗi trường và phân loại lỗi ADDRESS/TOTAL_COST. Các ca nghi ảo giác được đánh dấu để đối chiếu trực tiếp trên ảnh vì OCR có thể bỏ sót. Chưa chạy notebook G8 hay tập test.
+- 10/12/2026: Đối chiếu chỉ đọc trên Drive. Giá trị trong `preds/A_val.jsonl` khác A vòng 2 ở 114/116 ảnh, còn `preds/B_val.jsonl` khác B cấu hình 3 px ngang, 2 px dọc, conf 0,40 ở 96/116 ảnh. Chờ G3 để sao lưu và công bố lại hai tệp trước khi lập bảng A/B/C. Notebook G8 vẫn có thể chấm và phân tích C riêng.
 - 09/12/2026: G8 vòng duyệt 2. E2 val có CER VietOCR 0,1705 với hộp GT và 0,3063 với hộp YOLO. Leader xác nhận đúng hệ tọa độ, đúng chuyển BGR→RGB và lỗi chỉ do thứ tự xấp xỉ 0. Donut train giảm `<unk>` từ 8,31% xuống 0% sau khi thêm 240 token, `max_length=164`. Nhãn MC-OCR có từ lặp như `Tổng cộng cộng`, `MINIMART ANANAN`, `Phú Thị Thị`. Chờ H1 và bản `gt_v1`.
 - 09/12/2026: A vòng 2/4 dùng từ điển SELLER có tần suất từ 3 trong GT train và RapidFuzz ratio từ 80 sau bỏ dấu. Chỉ dùng cache để chấm A và so vòng 0/1/2. B dùng hộp YOLO đã lưu từ E2 để quét 16 cấu hình lề ngang/dọc và confidence trên val. Xếp theo macro F1 rồi CER, lưu đề xuất và chưa gắn tag. Chạy A trên CPU và B trên GPU sau Donut smoke. Cả hai chờ G8.
 - 09/12/2026: Leader duyệt G8 cho A và B. A khóa luật vòng 2 (macro F1 0,1672, CER 0,4896). RapidOCR Latin thường mất dấu và khoảng trắng nên dừng vòng 3–4 để tránh khớp quá mức với val. B khóa lề ngang 3 px, dọc 2 px, confidence 0,40 (macro F1 0,2277, CER 0,2951). Nới thêm lề ngang làm kết quả giảm. Leader quy lỗi cắt hụt cho hộp YOLO.
@@ -600,7 +604,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 |---|---|---|---|---|---|---|
 | A. PP-OCR + luật | val | 0,4896 | 0,1672 | | | |
 | B. YOLOv8 + VietOCR | val | 0,2951 | 0,2277 | | | |
-| C. Donut | val | | | | | |
+| C. Donut | val | 0,2780 | 0,3353 | | | |
 | A | test | | | | | |
 | B | test | | | | | |
 | C | test | | | | | |

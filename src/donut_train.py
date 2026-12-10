@@ -84,21 +84,27 @@ def is_oom(error):
     return type(error).__name__ == "OutOfMemoryError" or ("out of memory" in message and "cuda" in message)
 
 
-def predict_fields(torch, model, processor, directory, key, size, max_length):
+def predict_fields(torch, model, processor, directory, key, size, max_length, *, observe=None):
     with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
         # Ghi đè max_length cũ trong checkpoint sau khi Transformers nạp mặc định.
         ids = model.generate(pixel_values=pixel_values(processor, directory, [key], size),
                              max_length=None, max_new_tokens=max_length, do_sample=False, num_beams=1)
-    sequence = processor.tokenizer.decode(ids[0, 1:].tolist(), skip_special_tokens=False,
+    tokens = ids[0, 1:].tolist()
+    sequence = processor.tokenizer.decode(tokens, skip_special_tokens=False,
                                           clean_up_tokenization_spaces=False)
+    if observe is not None:
+        eos = processor.tokenizer.eos_token_id
+        observe({"raw_sequence": sequence, "generated_tokens": len(tokens),
+                 "hit_token_limit": len(tokens) >= max_length and tokens[-1] != eos})
+    # token2json của dự án dùng bốn cặp thẻ và chịu được chuỗi sinh thiếu thẻ.
     return parse_sequence(sequence)
 
 
-def score_val(torch, model, processor, directory, gt, size, max_length):
+def score_val(torch, model, processor, directory, gt, size, max_length, *, generations=None):
     model.eval()
 
-    def predict(key):
-        return predict_fields(torch, model, processor, directory, key, size, max_length)
+    def predict(key, observe=None):
+        return predict_fields(torch, model, processor, directory, key, size, max_length, observe=observe)
 
     for key in list(gt)[:10]:
         try:
@@ -113,9 +119,11 @@ def score_val(torch, model, processor, directory, gt, size, max_length):
         torch.cuda.synchronize()
         start = perf_counter()
         failure = None
+        generated = {"raw_sequence": None, "generated_tokens": None, "hit_token_limit": None}
         try:
-            fields, parsed = predict(key)
+            fields, parsed = predict(key, generated.update if generations is not None else None)
             if not parsed:
+                fields = dict.fromkeys(FIELDS)
                 failure = "parse_fail"
         except Exception as error:
             if is_oom(error):
@@ -126,6 +134,8 @@ def score_val(torch, model, processor, directory, gt, size, max_length):
         torch.cuda.synchronize()
         predictions[key] = {"method": "C", "fields": fields, "boxes": [], "error": failure,
                             "latency_ms": (perf_counter() - start) * 1000}
+        if generations is not None:
+            generations[key] = {"image_id": key, **generated}
     return evaluate(gt, predictions), predictions
 
 

@@ -27,6 +27,8 @@ IMAGE_SIZES = ((1280, 960), (960, 720))
 DRIVE_DROP_WARNING_BYTES = 2_000_000_000
 VAL_INTERVAL = 2
 PATIENCE = 3
+V2_MIN_FREE = 6_000_000_000
+DONUT_DIRECTORIES = {"legacy": "donut", "v2": "donut_v2"}
 
 
 def encoded_labels(tokenizer, rows):
@@ -139,8 +141,8 @@ def score_val(torch, model, processor, directory, gt, size, max_length, *, gener
     return evaluate(gt, predictions), predictions
 
 
-def write_val(root, result, pred):
-    output = make_run_dir(root / "results/runs", "C_val")
+def write_val(root, result, pred, *, variant="legacy"):
+    output = make_run_dir(root / "results/runs", "C_v2_val" if variant == "v2" else "C_val")
     for name, rows in result.items():
         write_csv(output / f"C_val_{name}.csv", [rows] if name == "summary" else rows)
     with (output / "C_val.jsonl").open("x", encoding="utf-8") as stream:
@@ -187,9 +189,9 @@ def drive_epoch_metrics(previous, free):
     return {"drive_free_bytes": free, "drive_free_drop_bytes": drop, "drive_warning": warning}
 
 
-def storage_inventory(root):
+def storage_inventory(root, *, variant="legacy"):
     print(f"Drive còn {drive_space(root) / 1e9:.2f} GB.", flush=True)
-    smoke_dirs = sorted((root / "models/donut").glob("smoke_*"))
+    smoke_dirs = sorted((root / "models" / DONUT_DIRECTORIES[variant]).glob("smoke_*"))
     smoke_total = 0
     for path in smoke_dirs:
         if path.is_dir() and not path.is_symlink():
@@ -212,8 +214,8 @@ def storage_inventory(root):
         print("CẦN XÁC NHẬN – G3 trước khi xóa các bản cũ.")
 
 
-def stage_data(root, directory, smoke):
-    metadata = root / "data/donut"
+def stage_data(root, directory, smoke, *, variant="legacy"):
+    metadata = root / "data" / DONUT_DIRECTORIES[variant]
     full_train = load_jsonl(metadata / "metadata_train.jsonl")
     if not full_train:
         raise ValueError("Thiếu metadata train. Chạy bước 5.1 trước.")
@@ -251,7 +253,7 @@ def resolve_resume(project, resume):
         resume = resume.resolve()
     if (resume.name not in {"last", ".last.previous"} or resume.parent.parent != project
             or not resume.parent.name.startswith("train_")):
-        raise ValueError("--resume cần models/donut/train_.../last hoặc bản .last.previous hợp lệ.")
+        raise ValueError(f"--resume cần {project}/train_.../last hoặc bản .last.previous hợp lệ.")
     if resume.name == "last" and not resume.exists():
         previous = resume.with_name(".last.previous")
         if previous.is_dir():
@@ -344,25 +346,64 @@ def publish_best(project, source, state, *, resuming=False, root=None, run_name=
         return
 
     info = {**best, "size": state["size"], "max_length": state["max_length"], "run": run_name or source.parent.name}
+    if state.get("variant") == "v2":
+        info["variant"] = "v2"
     write_with_watchdog(root or project, source, path, info)
     if resuming:
         print(f"Đã khôi phục best epoch {best['epoch']} từ {source}.", flush=True)
 
 
-def training_log(root, run_dir, smoke=False):
-    return root / "logs" / (f"donut_{run_dir.name}.jsonl" if smoke else f"donut_train_{run_dir.name}.jsonl")
+def training_log(root, run_dir, smoke=False, *, variant="legacy"):
+    name = DONUT_DIRECTORIES[variant]
+    return root / "logs" / (f"{name}_{run_dir.name}.jsonl" if smoke else f"{name}_train_{run_dir.name}.jsonl")
 
 
-def run(root, *, smoke, resume, epochs, batch, accum, local):
+def training_space(root, variant):
+    free = drive_space(root)
+    if variant == "v2":
+        print(f"Drive còn {free / 1e9:.2f} GB. Donut v2 cần ít nhất 6 GB trước khi chạy.", flush=True)
+        if free < V2_MIN_FREE:
+            raise OSError("Drive còn dưới 6 GB. Giải phóng dung lượng trước khi chạy Donut v2.")
+    else:
+        print(f"Drive còn {free / 1e9:.2f} GB. Cần ít nhất 3 GB trước mỗi lần ghi.", flush=True)
+        require_space(free)
+
+
+def smoke_spaces(torch, model, processor, directory, train, size, max_length, record):
+    """So khoảng trắng ở các trường có cùng nội dung ký tự với đích."""
+    model.eval()
+    checked = matches = 0
+    samples = sorted(train, key=lambda key: train[key]["target"].count(" "), reverse=True)[:3]
+    for key in samples:
+        target = train[key]["target"]
+        ids = processor.tokenizer(target, add_special_tokens=False, verbose=False)["input_ids"]
+        recovered = processor.tokenizer.decode(ids, skip_special_tokens=False, clean_up_tokenization_spaces=False)
+        generated = {}
+        fields, _ = predict_fields(torch, model, processor, directory, key, size, max_length,
+                                   observe=generated.update)
+        expected, _ = parse_sequence(target)
+        aligned = [field for field in FIELDS if expected[field] and fields[field]
+                   and any(char.isspace() for char in expected[field])
+                   and "".join(expected[field].split()) == "".join(fields[field].split())]
+        exact = sum(expected[field] == fields[field] for field in aligned)
+        checked += len(aligned)
+        matches += exact
+        record(event="v2_smoke_spaces", image_id=key, target=target, raw_sequence=generated["raw_sequence"],
+               target_round_trip_exact=recovered == target, comparable_fields=aligned, matching_spaces=exact)
+    print(f"BAO CAO | Khoảng trắng chuỗi sinh khớp {matches}/{checked} trường có cùng ký tự với đích."
+          if checked else "BAO CAO | Chưa thể xác minh khoảng trắng của chuỗi sinh vì nội dung ký tự còn khác đích.",
+          flush=True)
+
+
+def run(root, *, smoke, resume, epochs, batch, accum, local, variant="legacy"):
     if local.resolve().is_relative_to(Path("/content/drive")):
         raise ValueError("--local phải nằm trên đĩa runtime, ví dụ /content.")
-    project = (root / "models/donut").resolve()
+    name = DONUT_DIRECTORIES[variant]
+    project = (root / "models" / name).resolve()
     if smoke and resume:
         raise ValueError("--smoke dùng lượt riêng và bắt đầu từ Donut-base.")
     resume = resolve_resume(project, resume)
-    free = drive_space(root)
-    print(f"Drive còn {free / 1e9:.2f} GB. Cần ít nhất 3 GB trước mỗi lần ghi.", flush=True)
-    require_space(free)
+    training_space(root, variant)
 
     import torch
     from transformers import DonutProcessor, VisionEncoderDecoderModel
@@ -370,10 +411,13 @@ def run(root, *, smoke, resume, epochs, batch, accum, local):
     if not torch.cuda.is_available():
         raise RuntimeError("Donut cần GPU CUDA để chạy fp16.")
     run_dir = resume.parent if resume else make_run_dir(project, "smoke" if smoke else "train")
-    log = training_log(root, run_dir, smoke)
+    log = training_log(root, run_dir, smoke, variant=variant)
     log.parent.mkdir(parents=True, exist_ok=True)
     state = inspect_resume(project, resume, log) if resume else {}
-    training_file = local / ".nhom5-donut-state" / run_dir.name / "training.pt"
+    local_state = local / ".nhom5-donut-state"
+    if variant == "v2":
+        local_state = local_state / name
+    training_file = local_state / run_dir.name / "training.pt"
 
     def record(**row):
         with log.open("a", encoding="utf-8") as stream:
@@ -383,8 +427,9 @@ def run(root, *, smoke, resume, epochs, batch, accum, local):
     local.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="donut_", dir=local) as folder:
         local_data = Path(folder)
-        train, val, full_train, signature = stage_data(root, local_data, smoke)
-        if resume and (state["signature"] != signature or state["smoke"] or (batch, accum) != (state["batch"], state["accum"])):
+        train, val, full_train, signature = stage_data(root, local_data, smoke, variant=variant)
+        if resume and (state["signature"] != signature or state["smoke"] or state.get("variant", "legacy") != variant
+                       or (batch, accum) != (state["batch"], state["accum"])):
             raise ValueError("Checkpoint khác dữ liệu hoặc cấu hình batch/accum của lượt hiện tại.")
         last = resume
         start = state.get("epoch", 0)
@@ -398,7 +443,7 @@ def run(root, *, smoke, resume, epochs, batch, accum, local):
             return
         if start >= end:
             raise ValueError(f"Checkpoint đã ở epoch {start}; cần số epoch đích lớn hơn.")
-        processor = DonutProcessor.from_pretrained(resume or root / "data/donut/processor", local_files_only=True)
+        processor = DonutProcessor.from_pretrained(resume or root / "data" / name / "processor", local_files_only=True)
         labels, max_length = encoded_labels(processor.tokenizer, full_train)
         labels = {key: labels[key] for key in train}
         size = tuple(state.get("size", IMAGE_SIZES[0]))
@@ -461,7 +506,7 @@ def run(root, *, smoke, resume, epochs, batch, accum, local):
                 scores, predictions = validation
                 summary = scores["summary"]
                 require_space(drive_space(root))
-                results = write_val(root, scores, predictions)
+                results = write_val(root, scores, predictions, variant=variant)
                 em_by_field = {row["field"]: row["exact_match"] for row in scores["per_field"]}
                 best, stale = update_selection(best, stale, {"epoch": epoch, "macro_f1": summary["macro_f1"],
                                                               "cer": summary["cer"], "results": str(results)})
@@ -469,7 +514,8 @@ def run(root, *, smoke, resume, epochs, batch, accum, local):
             processor.image_processor.size = {"height": height, "width": width}
             state = {"epoch": epoch, "size": size, "max_length": max_length, "best": best, "signature": signature,
                      "batch": batch, "accum": accum, "smoke": smoke, "val_without_f1_improvement": stale,
-                     "checkpoint_id": uuid4().hex, "val_macro_f1": summary["macro_f1"] if summary else None}
+                     "checkpoint_id": uuid4().hex, "val_macro_f1": summary["macro_f1"] if summary else None,
+                     "variant": variant}
             with TemporaryDirectory(prefix="donut_checkpoint_", dir=local) as staged:
                 source = Path(staged)
                 model.save_pretrained(source)  # Transformers ghi trọng số safetensors.
@@ -499,12 +545,15 @@ def run(root, *, smoke, resume, epochs, batch, accum, local):
         if smoke:
             print(f"Ước tính một epoch đầy đủ ({len(full_train)} ảnh): {estimated_full / 60:.1f} phút. "
                   "Dựa trên thời gian huấn luyện thử, chưa gồm chấm val và ghi checkpoint.")
+            if variant == "v2":
+                smoke_spaces(torch, model, processor, local_data, train, size, max_length, record)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--drive-root", type=Path, default=Path(DRIVE_ROOT))
     parser.add_argument("--local", type=Path, default=Path("/content"))
+    parser.add_argument("--variant", choices=DONUT_DIRECTORIES, default="legacy")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--smoke", action="store_true")
     mode.add_argument("--full", action="store_true")
@@ -517,15 +566,17 @@ def main():
     parser.add_argument("--accum", type=int, choices=range(4, 9), default=8)
     args = parser.parse_args()
     if args.inventory:
-        storage_inventory(args.drive_root)
+        storage_inventory(args.drive_root, variant=args.variant)
+        if args.variant == "v2":
+            training_space(args.drive_root, args.variant)
         return
     if args.check_resume:
-        project = args.drive_root / "models/donut"
+        project = args.drive_root / "models" / DONUT_DIRECTORIES[args.variant]
         last = resolve_resume(project, True)
-        inspect_resume(project, last, training_log(args.drive_root, last.parent))
+        inspect_resume(project, last, training_log(args.drive_root, last.parent, variant=args.variant))
         return
     run(args.drive_root, smoke=args.smoke, resume=args.resume, epochs=args.epochs, batch=args.batch,
-        accum=args.accum, local=args.local)
+        accum=args.accum, local=args.local, variant=args.variant)
 
 
 if __name__ == "__main__":

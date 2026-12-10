@@ -39,19 +39,23 @@ def thumbnail_jpeg(path):
     return jpeg.getvalue()
 
 
-def make_table(book, name, headers, rows, widths, validation_col, codes, images):
+def make_table(book, name, headers, rows, widths, validation_col, codes, images, *, image_header=None):
     sheet = book.create_sheet(name)
     sheet.append(headers)
     for cell in sheet[1]:
         cell.font = Font(name="Calibri", bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="274661")
-    image_column = get_column_letter(len(headers))
+    image_index = headers.index(image_header) + 1 if image_header else len(headers)
+    image_column = get_column_letter(image_index)
     for row_index, row in enumerate(rows, 2):
         for column, value in enumerate(row, 1):
             cell = sheet.cell(row_index, column, value)
             if isinstance(value, str):
                 cell.data_type = "s"
             cell.alignment = Alignment(vertical="top", wrap_text=column >= 2)
+        if row[0] not in images:
+            sheet.cell(row_index, image_index, "Không đọc được ảnh")
+            continue
         picture = ExcelImage(BytesIO(images[row[0]]))
         # Giữ JPEG 600 px trong workbook, thu kích thước hiển thị để vừa giới hạn chiều cao hàng Excel.
         picture.width = round(picture.width * 0.8)
@@ -63,10 +67,12 @@ def make_table(book, name, headers, rows, widths, validation_col, codes, images)
     sheet.freeze_panes = "C2"
     last = get_column_letter(len(headers))
     sheet.auto_filter.ref = f"A1:{last}{sheet.max_row}"
-    rule = DataValidation(type="list", formula1=f'"{codes}"', allow_blank=True, showErrorMessage=True,
-                          errorTitle="Mã không hợp lệ", error="Chọn mã trong danh sách.")
-    sheet.add_data_validation(rule)
-    rule.add(f"{validation_col}2:{validation_col}{sheet.max_row}")
+    if validation_col and sheet.max_row > 1:
+        rule = DataValidation(type="list", formula1=f'"{codes}"', allow_blank=True, showErrorMessage=True,
+                              errorTitle="Mã không hợp lệ", error="Chọn mã trong danh sách.")
+        sheet.add_data_validation(rule)
+        rule.add(f"{validation_col}2:{validation_col}{sheet.max_row}")
+    return sheet
 
 
 def export(output_root):

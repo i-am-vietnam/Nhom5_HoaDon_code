@@ -196,6 +196,8 @@ def report(root, generation_path, *, confirm_g3_ab=False):
     short.append("CẦN XÁC NHẬN – G8: chờ leader xem kết quả val của C.")
     state_path = root / "logs/gt_version.json"
     version = json.loads(state_path.read_text(encoding="utf-8")).get("version") if state_path.is_file() else "chưa ghi"
+    if version == "gt_v1":
+        version = "gt_v0"  # Notebook G8 vẫn chấm gt_val.jsonl. gt_val_v1.jsonl do bước 1.7 chấm riêng.
     lines = ["=== BAO CAO ===", *short, "", f"GT: {version} | SHA-256: {digest(gt_path.read_bytes())}",
              f"Chuỗi sinh thô đủ mọi ảnh: {generation_path}",
              "Nghi ảo giác là cờ sàng lọc theo OCR. Cột xac_minh_ao_giac để trống cho đối chiếu trực tiếp trên ảnh."]

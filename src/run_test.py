@@ -54,7 +54,7 @@ def locked_inputs(root, commit):
     checkpoint = root / "models/donut/best"
     if not (checkpoint / "state.json").is_file() or not list(checkpoint.glob("*.safetensors")):
         raise RuntimeError(f"{G5}: chưa có Donut best đã chọn trên val.")
-    paths = [a_profile, Path("models/yolo/best.pt"), Path("data/gt/gt_test.jsonl"),
+    paths = [a_profile, Path("models/yolo/best.pt"), Path("data/gt/gt_test_v1.jsonl"),
              Path("data/splits/test.txt"), Path("data/splits/val.txt"),
              Path("cache/torch/vietocr-base.yml"), Path("cache/torch/vietocr-vgg-transformer.yml"),
              Path("cache/torch/vietocr-vgg-transformer.pth")]
@@ -67,7 +67,7 @@ def locked_inputs(root, commit):
             checksums[path.as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
     if checksums[a_profile.as_posix()] != official["A_profile_sha256"]:
         raise RuntimeError(f"{G5}: tệp luật A khác bản đã chấm val.")
-    if checksums["data/gt/gt_test.jsonl"] != gt_version["sha256"]["test"]:
+    if checksums["data/gt/gt_test_v1.jsonl"] != gt_version["sha256"]["test"]:
         raise RuntimeError(f"{G5}: GT test khác bản đã công bố ở G3.")
     import torch
 
@@ -164,7 +164,7 @@ def run(root, lock):
 
     # OMP/ORT và thiết bị CUDA dùng chung runtime, với RapidOCR cố định CPU.
     source = root / "data/images_pre"
-    gt_path = root / "data/gt/gt_test.jsonl"
+    gt_path = root / "data/gt/gt_test_v1.jsonl"
     gt = load_jsonl(gt_path)
     ids = (root / "data/splits/test.txt").read_text(encoding="utf-8-sig").split()
     warmup = (root / "data/splits/val.txt").read_text(encoding="utf-8-sig").split()

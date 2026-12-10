@@ -1,175 +1,352 @@
-"""Đọc bảng H1, tạo ứng viên gt_v1 và chấm lại A/B trên val."""
+"""Tạo bảng đề xuất, áp dụng quyết định của người duyệt và chấm lại val theo gt_v1."""
 
 import argparse
 from collections import Counter
+import csv
+from io import BytesIO, StringIO
 import json
+import os
 from pathlib import Path
-import re
 from tempfile import NamedTemporaryFile
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Font
 
 from .config import DRIVE_ROOT, FIELDS
-from .evaluate import load_jsonl, make_run_dir, score_files
-from .export_sheets import LABEL_CODES
-from .method_a_ppocr import save_rows
-from .official_val import METHODS, approved_predictions, digest
+from .donut_val_report import metrics_row, official_ab
+from .evaluate import evaluate, load_jsonl, make_run_dir, validate_method, write_csv
+from .export_sheets import IMAGE_CODES, LABEL_CODES, make_table, thumbnail_jpeg
+from .official_val import digest, prediction_path
 from .prepare_data import write_new
 
 SPLITS = ("val", "test")
-ASSIGNMENT = re.compile(rf"({'|'.join(FIELDS)})\s*[:=]\s*(.+)", re.IGNORECASE)
+VALID_LABEL_CODES = set(LABEL_CODES.split(","))
+DEFAULT_SHEET = Path("revisions/g4_20261208T125634046377Z/sheets/kiem_tra_nhan.xlsx")
+PROPOSAL_NAME = Path("sheets/gt_v1_de_xuat.xlsx")
+PROPOSAL_COLUMNS = ("image_id", "split", "loi_nhan", "truong", "gia_tri_cu", "gia_tri_moi", "nguon", "cach_hieu",
+                    "canh_bao", "anh_xem", "dong_y", "gia_tri_cuoi_duyet")
+MISSING_COLUMNS = ("image_id", "split", "loi_nhan", "ly_do", "nguon", "gia_tri_chua_ro", "anh_xem")
+DAMAGE_COLUMNS = ("image_id", "split", "loi_nhan", "ghi_chu", "anh_xem")
+GUIDE = (
+    "1. Mở de_xuat và đối chiếu từng đề xuất với ảnh. Chép đủ toàn bộ giá trị trường như in trên hóa đơn.",
+    "2. Chọn OK nếu gia_tri_moi đúng nguyên văn. Chọn SUA và điền gia_tri_cuoi_duyet khi cần sửa. Chọn BO khi giữ v0.",
+    "3. Chữ null có nghĩa là bỏ giá trị trường. Định dạng ô là văn bản để giữ số 0 đầu, dấu và khoảng trắng.",
+    "4. Mở thieu_gia_tri. Với ảnh cần sửa, thêm dòng vào de_xuat, điền đủ trường, giá trị cũ và quyết định.",
+    "5. Sau khi đối chiếu, bỏ dòng khỏi thieu_gia_tri nếu đã ghi quyết định hoặc đã xác minh giữ nguyên v0.",
+    "6. Duyệt mọi đề xuất test và xử lý hết các ảnh test trong thieu_gia_tri trước khi áp dụng.",
+    "7. anh_hong chỉ cung cấp thông tin. Ảnh vẫn nằm trong tập ban đầu.",
+    "8. Giữ nguyên image_id, split, tên trường và giá trị cũ trên những dòng đã tạo sẵn.",
+)
 
 
-def corrections(code, note):
-    if code == "OK":
-        return {}
-    if code == "ANH_HONG" and isinstance(note, str) and note.strip().upper() == "GIU_NGUYEN":
-        return {}
-    changes = {}
-    for line in note.splitlines() if isinstance(note, str) else ():
-        if not line.strip():
+def text(value):
+    return "" if value is None else str(value)
+
+
+def load_truth(root):
+    paths = {split: root / "data/gt" / f"gt_{split}.jsonl" for split in SPLITS}
+    truth = {split: load_jsonl(path) for split, path in paths.items()}
+    for split, records in truth.items():
+        ids = (root / "data/splits" / f"{split}.txt").read_text(encoding="utf-8-sig").split()
+        if not ids or set(ids) != records.keys() or len(ids) != len(records):
+            raise ValueError(f"Nhãn v0 khác danh sách ảnh ở {split}.")
+        if any(Path(key).name != key or set(record["fields"]) != set(FIELDS) for key, record in records.items()):
+            raise ValueError(f"Nhãn v0 có ID hoặc cấu trúc trường sai ở {split}.")
+    if truth["val"].keys() & truth["test"].keys():
+        raise ValueError("Val và test trùng ID.")
+    return paths, truth
+
+
+def tab_rows(book, name, required, optional=()):
+    if name not in book.sheetnames:
+        raise ValueError(f"Thiếu thẻ {name}.")
+    rows = book[name].iter_rows()
+    headers = [text(cell.value).strip().lower() for cell in next(rows, ())]
+    if any(headers.count(key) != 1 for key in required) or any(headers.count(key) > 1 for key in optional):
+        raise ValueError(f"Thiếu hoặc trùng cột ở {name}: {', '.join(required)}.")
+    columns = {key: headers.index(key) for key in (*required, *optional) if key in headers}
+    for line, row in enumerate(rows, 2):
+        selected = {key: row[index] for key, index in columns.items() if index < len(row)}
+        if any(cell.data_type == "f" for cell in selected.values()):
+            raise ValueError(f"Ô công thức trong {name}, dòng {line}. Hãy nhập văn bản thuần.")
+        values = {key: selected[key].value if key in selected else None for key in columns}
+        if any(value is not None and value != "" for value in values.values()):
+            yield values
+
+
+def checked_key(row, truth):
+    key, split = text(row["image_id"]).strip(), text(row["split"]).strip().lower()
+    if split not in truth or key not in truth[split]:
+        raise ValueError(f"ID không thuộc split đã khai báo: {split}/{key}.")
+    return key, split
+
+
+def proposal_rows(book, truth):
+    from .gt_review_values import split_values, warnings_for
+
+    proposals, missing, damaged, seen, codes = [], [], [], set(), Counter()
+    for row in tab_rows(book, "kiem_tra_nhan", ("image_id", "split", "loi_nhan"), ("gia_tri_cuoi", "ghi_chu")):
+        key, split = checked_key(row, truth)
+        if key in seen:
+            raise ValueError(f"Trùng ảnh trong bảng H1: {key}.")
+        seen.add(key)
+        code = text(row["loi_nhan"]).strip().upper()
+        codes[split, code or "CHUA_DIEN"] += 1
+        final, note = text(row.get("gia_tri_cuoi")), text(row.get("ghi_chu"))
+        source = "gia_tri_cuoi" if final.strip() else "ghi_chu"
+        raw = final if source == "gia_tri_cuoi" else note
+        if code == "ANH_HONG":
+            damaged.append((key, split, code, note, None))
             continue
-        match = ASSIGNMENT.fullmatch(line.strip())
-        if not match or match[1].upper() in changes:
-            raise ValueError("mỗi dòng cần ghi một trường và toàn bộ giá trị đúng, không lặp trường")
-        field, value = match[1].upper(), match[2].strip()
-        changes[field] = None if value.lower() == "null" else value
-    if not changes:
-        raise ValueError("thiếu giá trị sửa trong ghi_chu")
+        if code == "OK":
+            continue
+        if code not in VALID_LABEL_CODES or not raw.strip():
+            reason = {"": "Chưa điền loi_nhan"}.get(code, "Thiếu giá trị sửa" if code in VALID_LABEL_CODES
+                                                    else "Mã loi_nhan ngoài danh sách")
+            missing.append((key, split, code, reason, source, raw, None))
+            continue
+        old = truth[split][key]["fields"]
+        proposed = split_values(raw, old, code, final=source == "gia_tri_cuoi")
+        by_field = Counter(field for field, _, _ in proposed)
+        if not proposed:
+            missing.append((key, split, code, "Thiếu giá trị sửa", source, raw, None))
+        for field, value, reason in proposed:
+            if field not in FIELDS or not value.strip() or by_field[field] > 1:
+                missing.append((key, split, code, f"Chưa rõ đề xuất. {reason}", source, value or raw, None))
+                continue
+            flags = warnings_for(field, old[field], value)
+            proposals.append((key, split, code, field, old[field], value, source, reason, " | ".join(flags),
+                              None, None, None))
+    for split, records in truth.items():
+        for key in records:
+            if key not in seen:
+                missing.append((key, split, "", "Thiếu dòng trong bảng H1", "", "", None))
+                codes[split, "THIEU_DONG_BANG"] += 1
+    return proposals, missing, damaged, codes
+
+
+def export_proposal(root, sheet, output):
+    _, truth = load_truth(root)
+    h1 = load_workbook(sheet, read_only=True, keep_links=False)
+    try:
+        proposals, missing, damaged, codes = proposal_rows(h1, truth)
+    finally:
+        h1.close()
+    images = {}
+    for key in dict.fromkeys(row[0] for row in [*proposals, *missing, *damaged]):
+        try:
+            images[key] = thumbnail_jpeg(root / "data/images_pre" / key)
+        except (OSError, ValueError):
+            print(f"CẢNH BÁO | Không đọc được ảnh nhúng: {key}", flush=True)
+    book = Workbook()
+    guide = book.active
+    guide.title = "huong_dan"
+    guide.column_dimensions["A"].width = 114
+    for row, instruction in enumerate(GUIDE, 1):
+        cell = guide.cell(row, 1, instruction)
+        cell.alignment = Alignment(wrap_text=True, vertical="center")
+        cell.font = Font(name="Calibri", size=12)
+        guide.row_dimensions[row].height = 31
+    proposal = make_table(book, "de_xuat", PROPOSAL_COLUMNS, proposals, (35, 9, 16, 18, 44, 44, 17, 45, 38, 72, 12, 48),
+                          "K", "OK,SUA,BO", images, image_header="anh_xem")
+    # Định dạng cả cột trống để Excel giữ nguyên tiền, ngày và số 0 đầu khi người duyệt gõ.
+    for column in ("E", "F", "L"):
+        proposal.column_dimensions[column].number_format = "@"
+        for row in range(2, proposal.max_row + 1):
+            proposal[f"{column}{row}"].number_format = "@"
+    make_table(book, "thieu_gia_tri", MISSING_COLUMNS, missing, (35, 9, 16, 55, 17, 57, 72), None, None, images)
+    make_table(book, "anh_hong", DAMAGE_COLUMNS, damaged, (35, 9, 16, 60, 72), None, None, images)
+    stream = BytesIO()
+    book.save(stream)
+    write_new(output, stream.getvalue())
+    lines = [f"BAO CAO | Đề xuất {len(proposals)} trường | thiếu {len(missing)} dòng | ảnh hỏng {len(damaged)} | {output}"]
+    lines.extend(f"{split} | " + ", ".join(f"{code}={n}" for (bucket, code), n in sorted(codes.items()) if bucket == split)
+                 for split in SPLITS)
+    lines.append("CẦN XÁC NHẬN – G4: chuyển bảng cho người duyệt trước khi áp dụng.")
+    logs = make_run_dir(root / "logs", "gt_v1_de_xuat")
+    write_new(logs / "bao_cao.md", ("\n".join(lines) + "\n").encode())
+    print("\n".join(lines), flush=True)
+
+
+def approvals(truth, rows, unresolved, *, required_test=()):
+    issues, pending, changes = [], [], []
+    seen = set()
+    for row in unresolved:
+        key, split = checked_key(row, truth)
+        if split == "test":
+            issues.append(f"test/{key} còn trong thieu_gia_tri")
+    for row in rows:
+        key, split = checked_key(row, truth)
+        field = text(row["truong"]).strip().upper()
+        status = text(row["dong_y"]).strip().upper()
+        if field not in FIELDS or (key, field) in seen:
+            raise ValueError(f"Trường không hợp lệ hoặc trùng ở {split}/{key}: {field}.")
+        seen.add((key, field))
+        old = truth[split][key]["fields"][field]
+        if text(row["gia_tri_cu"]) != text(old):
+            raise ValueError(f"Giá trị cũ khác v0 ở {split}/{key}/{field}.")
+        if status == "BO" or (not status and split == "val"):
+            continue
+        if status not in {"OK", "SUA"}:
+            issues.append(f"{split}/{key}/{field} chưa duyệt hoặc mã không hợp lệ")
+            continue
+        value = row["gia_tri_moi" if status == "OK" else "gia_tri_cuoi_duyet"]
+        if not isinstance(value, str) or not value.strip():
+            issues.append(f"{split}/{key}/{field} thiếu giá trị văn bản đã duyệt")
+            continue
+        new = None if value.strip().lower() == "null" else value
+        if old != new:
+            pending.append((split, key, field, old, new))
+    issues.extend(f"test/{key}/{field} thiếu dòng đề xuất ban đầu. Dùng BO nếu giữ v0."
+                  for key, field in sorted(set(required_test) - seen))
+    if issues:
+        raise ValueError("Bảng chưa thể áp dụng.\n" + "\n".join(issues))
+    for split, key, field, old, new in pending:
+        truth[split][key]["fields"][field] = new
+        changes.append({"image_id": key, "truong": field, "cu": old, "moi": new})
     return changes
 
 
-def read_review(path, truth):
-    counts = {split: Counter(dict.fromkeys(LABEL_CODES.split(",") + ["CHUA_DIEN"], 0)) for split in SPLITS}
-    issues, audit, seen = [], [], set()
-    workbook = load_workbook(path, read_only=True, data_only=False, keep_links=False)
+def image_conditions(book, test):
+    if len(test) != 115:
+        raise ValueError(f"Cần đúng 115 ảnh test để lập E3, hiện có {len(test)}.")
+    result = {}
+    for row in tab_rows(book, "dieu_kien_anh", ("image_id", "dieu_kien"), ("dieu_kien_phu", "ghi_chu")):
+        key = text(row["image_id"]).strip()
+        condition = text(row["dieu_kien"]).strip().upper()
+        if key not in test or key in result:
+            raise ValueError(f"ID sai hoặc trùng trong dieu_kien_anh: {key}.")
+        if condition not in IMAGE_CODES.split(","):
+            raise ValueError(f"Thiếu mã điều kiện hoặc mã sai cho ảnh {key}.")
+        group = "PHAI_MUC+NHAU_GAP" if condition in {"PHAI_MUC", "NHAU_GAP"} else condition
+        other = text(row.get("dieu_kien_phu")) or text(row.get("ghi_chu"))
+        result[key] = {"image_id": key, "dieu_kien": condition, "dieu_kien_phu": other, "nhom_E3": group}
+    if result.keys() != test.keys():
+        missing = sorted(test.keys() - result.keys())
+        raise ValueError(f"Thiếu {len(missing)} ảnh trong dieu_kien_anh: {', '.join(missing[:12])}.")
+    return [result[key] for key in test]
+
+
+def csv_bytes(columns, rows):
+    with StringIO(newline="") as buffer:
+        writer = csv.DictWriter(buffer, columns)
+        writer.writeheader()
+        writer.writerows(rows)
+        return buffer.getvalue().encode("utf-8-sig")
+
+
+def official_abc(root):
+    paths = {**official_ab(root), "C": prediction_path(root, "C")}
+    receipt = root / "logs/C_val_g8.json"
+    if (not receipt.is_file() or not paths["C"].is_file()
+            or digest(paths["C"].read_bytes()) != json.loads(receipt.read_text(encoding="utf-8"))["pred_sha256"]):
+        raise ValueError("Cần dự đoán C chính thức từ 04_C_val.ipynb trước khi so sánh.")
+    result = {}
+    for method, path in paths.items():
+        result[method] = load_jsonl(path)
+        validate_method(result[method], method)
+    return result
+
+
+def confirm_version(root, version, output):
+    path = root / "logs/gt_version.json"
+    content = (json.dumps(version, ensure_ascii=False, indent=2) + "\n").encode()
+    if not path.is_file():
+        write_new(path, content)
+        return
+    old = path.read_bytes()
+    current = json.loads(old)
+    if current == version:
+        return
+    if current["version"] != "gt_v0":
+        raise ValueError("gt_version.json đã chốt một bản khác. CẦN XÁC NHẬN – G3 trước khi thay.")
+    write_new(output / "backup_gt_version.json", old)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        stream.write(content)
+        staged = Path(stream.name)
     try:
-        rows = workbook["kiem_tra_nhan"].values
-        headers = next(rows, ())
-        required = ("image_id", "split", "loi_nhan", "ghi_chu")
-        if any(headers.count(name) != 1 for name in required):
-            raise ValueError(f"Thiếu hoặc trùng cột yêu cầu: {', '.join(required)}.")
-        columns = [headers.index(name) for name in required]
-        for line, row in enumerate(rows, 2):
-            image_id, split, code, note = (row[index] for index in columns)
-            if all(value is None for value in (image_id, split, code, note)):
-                continue
-            if split not in truth or image_id not in truth[split] or (split, image_id) in seen:
-                issues.append(f"Dòng {line}: ID hoặc split sai hay trùng.")
-                continue
-            seen.add((split, image_id))
-            code = str(code).strip().upper() if code is not None else "CHUA_DIEN"
-            if code not in counts[split] or code == "CHUA_DIEN":
-                counts[split][code if code == "CHUA_DIEN" else "MA_SAI"] += 1
-                issues.append(f"Dòng {line}, {split}/{image_id}: mã loi_nhan thiếu hoặc sai.")
-                continue
-            counts[split][code] += 1
-            try:
-                updates = corrections(code, note)
-            except ValueError as exc:
-                issues.append(f"Dòng {line}, {split}/{image_id}: {exc}.")
-                continue
-            fields = truth[split][image_id]["fields"]
-            for field, value in updates.items():
-                if fields[field] != value:
-                    audit.append({"split": split, "image_id": image_id, "loi_nhan": code, "field": field,
-                                  "before": fields[field], "after": value})
-                    fields[field] = value
-        for split in SPLITS:
-            missing = [key for key in truth[split] if (split, key) not in seen]
-            if missing:
-                issues.append(f"{split} thiếu {len(missing)} ảnh: {', '.join(missing)}")
+        if path.read_bytes() != old:
+            raise ValueError("Phiên bản GT vừa thay đổi trong lúc chạy.")
+        os.replace(staged, path)
     finally:
-        workbook.close()
-    return counts, audit, issues
+        staged.unlink(missing_ok=True)
 
 
-def write_report(root, directory, lines):
-    message = "\n".join(("=== BAO CAO ===", *lines, f"Chi tiết: {directory}")) + "\n"
-    write_new(directory / "bao_cao.md", message.encode())
-    write_new(root / "logs" / f"{directory.name}.md", message.encode())
-    print(message, end="", flush=True)
+def apply(root, workbook, sheet, *, confirm_g3=False):
+    originals, truth = load_truth(root)
+    val_v0 = load_jsonl(originals["val"])
+    h1 = load_workbook(sheet, read_only=True, keep_links=False)
+    try:
+        proposals, _, _, _ = proposal_rows(h1, truth)
+        required_test = {(row[0], row[3]) for row in proposals if row[1] == "test"}
+        conditions = image_conditions(h1, truth["test"])
+    finally:
+        h1.close()
+    review = load_workbook(workbook, read_only=True, keep_links=False)
+    try:
+        rows = tab_rows(review, "de_xuat", ("image_id", "split", "truong", "gia_tri_cu", "gia_tri_moi",
+                                           "dong_y", "gia_tri_cuoi_duyet"))
+        unresolved = tab_rows(review, "thieu_gia_tri", ("image_id", "split"))
+        changes = approvals(truth, rows, unresolved, required_test=required_test)
+    finally:
+        review.close()
+    predictions = official_abc(root)
+    comparisons = []
+    for method, pred in predictions.items():
+        for version, gt in (("gt_v0", val_v0), ("gt_v1", truth["val"])):
+            scores = evaluate(gt, pred)
+            comparisons.append({"gt_version": version, **metrics_row(method, scores),
+                                "exact_match": scores["summary"]["exact_match"]})
 
-
-def promote(root, directory):
-    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
-    if manifest["version"] != "gt_v1_candidate" or not (directory / "bao_cao.md").is_file():
-        raise ValueError("Cần một ứng viên gt_v1 đã chấm xong.")
-    version_path = root / "logs/gt_version.json"
-    version = json.loads(version_path.read_text(encoding="utf-8"))
-    approved = {"version": "gt_v1", "revision": str(directory), "reviewed_by_h1": True,
-                "sha256": manifest["candidate_sha256"]}
-    if version["version"] != "gt_v0" and version != approved:
-        raise ValueError("GT không phải gt_v0 hoặc bản gt_v1 đã duyệt này.")
-    updates = []
-    for split in SPLITS:
-        target = root / "data/gt" / f"gt_{split}.jsonl"
-        before, after = target.read_bytes(), (directory / target.name).read_bytes()
-        if (digest(after) != approved["sha256"][split]
-                or digest(before) not in (manifest["original_sha256"][split], approved["sha256"][split])):
-            raise ValueError(f"SHA-256 thay đổi ở {target}. Dừng G3.")
-        updates.append((target, before, after))
-    updates.append((version_path, version_path.read_bytes(),
-                    (json.dumps(approved, ensure_ascii=False, indent=2) + "\n").encode()))
-    for target, before, after in updates:
-        if before == after:
-            continue
-        write_new(directory / "backup_before_g3" / target.name, before)
-        with NamedTemporaryFile(dir=target.parent, delete=False) as temporary:
-            temporary.write(after)
-        path = Path(temporary.name)
-        try:
-            if target.read_bytes() != before:
-                raise FileExistsError(f"Tệp vừa thay đổi: {target}.")
-            path.replace(target)
-        finally:
-            path.unlink(missing_ok=True)
-    print(f"BAO CAO | Đã công bố gt_v1 | {version_path}", flush=True)
-
-
-def run(root, workbook):
-    originals = {split: root / "data/gt" / f"gt_{split}.jsonl" for split in SPLITS}
-    truth = {split: load_jsonl(path) for split, path in originals.items()}
-    baseline = {split: digest(path.read_bytes()) for split, path in originals.items()}
-    for split in SPLITS:
-        ids = (root / "data/splits" / f"{split}.txt").read_text(encoding="utf-8-sig").split()
-        if not ids or list(truth[split]) != ids:
-            raise ValueError(f"GT {split} khác danh sách chia tập.")
-    counts, audit, issues = read_review(workbook, truth)
-    directory = make_run_dir(root / "revisions", "gt_v1")
-    lines = [f"{split}: " + ", ".join(f"{code}={n}" for code, n in counts[split].items()) for split in SPLITS]
-    save_rows(directory / "sua_nhan.jsonl", audit)
-    if issues:
-        write_report(root, directory, [*lines, f"Cần làm rõ {len(issues)} mục trước khi tạo gt_v1.", *issues])
-        raise ValueError("Bảng H1 còn mục chưa rõ hoặc chưa kiểm tra.")
-    predictions = approved_predictions(root)
-    for split in SPLITS:
-        save_rows(directory / f"gt_{split}.jsonl", truth[split].values())
-    manifest = {"version": "gt_v1_candidate", "workbook": str(workbook), "workbook_sha256": digest(workbook.read_bytes()),
-                "original_sha256": baseline, "changes": len(audit),
-                "candidate_sha256": {split: digest((directory / f"gt_{split}.jsonl").read_bytes()) for split in SPLITS}}
-    write_new(directory / "manifest.json", (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode())
-    for method in METHODS:
-        output, scores = score_files(method, "val", directory / "gt_val.jsonl", predictions[method], root / "results/runs")
-        summary = scores["summary"]
-        lines.append(f"{method} val: macro F1={summary['macro_f1']:.4f}, CER={summary['cer']} | {output}")
-    write_report(root, directory, [*lines, f"Đã sửa {len(audit)} trường trong ứng viên gt_v1.",
-                                   "CẦN XÁC NHẬN – G3 trước khi đưa vào data/gt/."])
+    targets = {split: root / "data/gt" / f"gt_{split}_v1.jsonl" for split in SPLITS}
+    artifacts = {}
+    for split, target in targets.items():
+        artifacts[target] = "".join(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n"
+                                    for row in truth[split].values()).encode()
+    condition_path = root / "data/gt/dieu_kien_test.csv"
+    artifacts[condition_path] = csv_bytes(("image_id", "dieu_kien", "dieu_kien_phu", "nhom_E3"), conditions)
+    for path, content in artifacts.items():
+        if path.exists() and path.read_bytes() != content:
+            raise FileExistsError(f"CẦN XÁC NHẬN – G3: đã có nội dung khác ở {path}.")
+    output = make_run_dir(root / "results/runs", "val_gt_v1")
+    for path, content in artifacts.items():
+        write_new(path, content)
+    write_csv(output / "val_v0_vs_v1.csv", comparisons, exclusive=True)
+    write_new(output / "changelog.csv", csv_bytes(("image_id", "truong", "cu", "moi"), changes))
+    version = {"version": "gt_v1", "reviewed_by_h1": True, "changes": len(changes),
+               "paths": {split: path.relative_to(root).as_posix() for split, path in targets.items()},
+               "sha256": {split: digest(artifacts[path]) for split, path in targets.items()},
+               "gt_v0_sha256": {split: digest(path.read_bytes()) for split, path in originals.items()},
+               "dieu_kien_test_sha256": digest(artifacts[condition_path])}
+    if confirm_g3:
+        confirm_version(root, version, output)
+    states = "Đã cập nhật gt_version.json." if confirm_g3 else "CẦN XÁC NHẬN – G3 trước khi cập nhật logs/gt_version.json."
+    groups = Counter(row["nhom_E3"] for row in conditions)
+    lines = [f"BAO CAO | gt_v1 | {len(changes)} trường sửa | {len(conditions)} điều kiện ảnh test.",
+             "E3 | " + ", ".join(f"{group}={n}" for group, n in sorted(groups.items())),
+             f"Changelog và so sánh A/B/C trên val: {output}", states]
+    message = ("\n".join(lines) + "\n").encode()
+    write_new(output / "bao_cao.md", message)
+    write_new(root / "logs" / f"{output.name}.md", message)
+    print("\n".join(lines), flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--drive-root", type=Path, default=Path(DRIVE_ROOT))
-    parser.add_argument("--sheet", type=Path, help="Tệp .xlsx đã điền, mặc định sheets/kiem_tra_nhan.xlsx.")
-    parser.add_argument("--promote", type=Path, help="Thư mục ứng viên gt_v1 đã được leader duyệt ở G3.")
+    parser.add_argument("--sheet", type=Path, help="Bảng H1. Mặc định dùng bảng trong bản g4 đã duyệt.")
+    parser.add_argument("--proposal", type=Path, help="Đường dẫn mới nếu cần xuất thêm một bản đề xuất.")
+    parser.add_argument("--apply", type=Path, metavar="BANG_DA_DUYET")
     parser.add_argument("--confirm-g3", action="store_true")
     args = parser.parse_args()
-    if args.confirm_g3 != (args.promote is not None):
-        parser.error("CẦN XÁC NHẬN – G3: truyền cả --promote và --confirm-g3 để công bố.")
-    if args.promote:
-        promote(args.drive_root, args.promote)
+    if args.confirm_g3 and not args.apply:
+        parser.error("--confirm-g3 chỉ dùng cùng --apply.")
+    root = args.drive_root
+    sheet = root / (args.sheet or DEFAULT_SHEET)
+    if args.apply:
+        apply(root, root / args.apply, sheet, confirm_g3=args.confirm_g3)
     else:
-        run(args.drive_root, args.sheet or args.drive_root / "sheets/kiem_tra_nhan.xlsx")
+        export_proposal(root, sheet, root / (args.proposal or PROPOSAL_NAME))
 
 
 if __name__ == "__main__":

@@ -39,7 +39,7 @@ def thumbnail_jpeg(path):
     return jpeg.getvalue()
 
 
-def make_table(book, name, headers, rows, widths, validation_col, codes, images, *, image_header=None):
+def make_table(book, name, headers, rows, widths, validation_col=None, codes=None, images=None, *, image_header=None):
     sheet = book.create_sheet(name)
     sheet.append(headers)
     for cell in sheet[1]:
@@ -53,6 +53,8 @@ def make_table(book, name, headers, rows, widths, validation_col, codes, images,
             if isinstance(value, str):
                 cell.data_type = "s"
             cell.alignment = Alignment(vertical="top", wrap_text=column >= 2)
+        if images is None:
+            continue
         if row[0] not in images:
             sheet.cell(row_index, image_index, "Không đọc được ảnh")
             continue

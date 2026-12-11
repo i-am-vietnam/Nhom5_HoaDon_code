@@ -19,6 +19,7 @@ class NormalizeBusinessTests(unittest.TestCase):
             ("Tong so tien thanh toan: 36,490.00", 36490),
             ("6.500.00", None),
             ("42.000đ", 42000),
+            ("-11.000đ", -11000),
         ):
             with self.subTest(raw=raw):
                 row = normalize({"image_id": "example.jpg", "fields": {"TOTAL_COST": raw}})

@@ -534,9 +534,9 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 5.1–5.4 Chuẩn bị, huấn luyện và chọn checkpoint Donut | Huấn luyện xong | 11/12/2026 | Donut v2 dừng sớm epoch 14, chọn epoch 8 trên val v0. C cũ epoch 12 lưu làm bằng chứng. |
 | 5.5 Dự đoán C chính thức trên val | G8 v2 và G3 đã duyệt | 11/12/2026 | Người làm chính công bố C v2 bằng `CONFIRM_G3_C=True`. |
 | 6.1 Khóa v1.0 | Leader đã duyệt | 11/12/2026 | Tag Git `v1.0` cho commit khóa. Biên bản checksum và bản mã nguồn trên Drive ghi ở chế độ `RECORD_LOCK_ONLY=True`. |
-| 6.2–6.3 Chạy test | Chờ quyết định chạy | 11/12/2026 | `06_test.ipynb` mặc định chỉ ghi biên bản khi bật G5. Chưa chạy suy luận test. |
-| 7 Chuẩn hóa, xuất JSON/CSV | 7.1 đã kiểm thử cục bộ | 09/12/2026 | Đã thử tám chuỗi mẫu. Chưa xuất từ dự đoán test. |
-| 8 Phân tích E2/E3/lỗi | Chưa làm | | |
+| 6.2–6.3 Chạy test | Đã xong | 11/12/2026 | Test `v1.0` chạy đúng một lượt (13:05–13:18, gt_v1, 115 ảnh, 0 lỗi mỗi phương pháp). |
+| 7 Chuẩn hóa, xuất JSON/CSV | Đã xong | 11/12/2026 | Đã xuất từ 345 dự đoán đã lưu, có bảng tỷ lệ chuẩn hóa và chỉ số nghiệp vụ riêng. |
+| 8 Phân tích E2/E3/lỗi | G4 chờ giao bảng cho H1 | 11/12/2026 | Đã có E3, phân tích TOTAL_COST, bảng báo cáo và workbook. E2 chờ tệp VietOCR trên hộp GT test đã lưu. |
 | 9 Báo cáo, slide | Chưa làm | | |
 
 ### 13.2. Quyết định và phát hiện quan trọng (ghi nối tiếp)
@@ -611,6 +611,10 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 
 - 11/12/2026: Leader duyệt G8-C v2 tại `models/donut_v2/best`, tokenizer `metaspace_never`, lượt `train_20261211T011644651847Z` epoch 8, dừng sớm epoch 14. Val gt_v0 macro F1 0,5221 và CER 0,2236. Val gt_v1 macro F1 0,5408 và CER 0,1836. Có 0 parse_fail, 0 hit_token_limit, 5/116 chuỗi dính từ trên v0 do lỗi đọc theo đối chiếu của leader. Khoảng 8 phút/epoch trên T4. Giữ C cũ làm bằng chứng lỗi tokenizer. Leader duyệt G3 công bố C v2, người làm chính chạy với `CONFIRM_G3_C=True`. Nhãn gt_v1 chốt 08:13 ngày 11/12 với 68 trường sửa qua H1 và đối chiếu ảnh của leader.
 - 11/12/2026: Leader duyệt G5 bước 6.1. Khóa luật A vòng 2, B lề 3 px ngang và 2 px dọc, conf 0,40 với `best.pt`, C Donut v2 epoch 8, nhãn theo đường dẫn `gt_test_v1.jsonl` trong biên bản. Đo từng ảnh, làm nóng 10 ảnh val mỗi phương pháp và đồng bộ CUDA trước/sau khi đo. Chưa chạy `06_test.ipynb`.
+- 11/12/2026: Người làm chính hoàn thành 6.2–6.3 lúc 13:05–13:18 trên 115 ảnh test gt_v1. Mỗi phương pháp có 0 ảnh lỗi thực thi. Giữ tag và cấu hình `v1.0`. Từ bước 7 chỉ sử dụng dự đoán và tệp đã lưu. Không chạy lại mô hình trên test.
+- 11/12/2026: `08_export.ipynb` (CPU) tái lập xuất JSON/CSV UTF-8 BOM và bảng `results/chuan_hoa.csv`. Chuẩn hóa nghiệp vụ xử lý số tiền trả hàng âm như `-11.000đ`. Tỷ lệ đúng ngày, giờ và số tiền dùng số ảnh có GT chuẩn hóa được làm mẫu số và ghi riêng theo R2.
+- 11/12/2026: `09_phan_tich_test.ipynb` (CPU) tổng hợp E3, lỗi TOTAL_COST và các bảng báo cáo từ tệp đã lưu. Nhóm E3 PHAI_MUC+NHAU_GAP có 14 ảnh và chỉ mang tính tham khảo. Phân loại nghi ảo giác cần người duyệt đối chiếu ảnh. E2 thiếu kết quả VietOCR hộp GT test đã lưu. Khi có tệp này, đối chiếu với dự đoán B đã lưu ở cấu hình khóa. **CẦN XÁC NHẬN – G4** để giao workbook phân tích lỗi cho H1.
+- 11/12/2026: Workbook H1 có 923 trường sai trên 115 ảnh (A 372, B 341, C 210). TOTAL_COST của C có CER test 0,3205, val v0 0,2087, val v1 0,1374. B đạt CER test 0,2360 ở trường này. Năm ảnh có số phép sửa lớn nhất chiếm 402/823 phép sửa của C. Các bảng chi tiết được xuất vào `results/`.
 
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
@@ -618,11 +622,13 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | A. PP-OCR + luật | val | 0,4896 | 0,1672 | | | |
 | B. YOLOv8 + VietOCR | val | 0,2951 | 0,2277 | | | |
 | C. Donut v2 | val | 0,2236 | 0,5221 | | | |
-| A | test | | | | | |
-| B | test | | | | | |
-| C | test | | | | | |
+| A | test gt_v1 | 0,4621 | 0,1679 | 0,1678 | 0/101 | 3426 (CPU) |
+| B | test gt_v1 | 0,2389 | 0,2356 | 0,2345 | 0/101 | 1658 (T4) |
+| C | test gt_v1 | 0,2115 | 0,5482 | 0,5287 | 9/101 | 986 (T4) |
 
 Các dòng val trong bảng dùng gt_v0. Trên gt_v1, macro F1/CER lần lượt là A 0,1716/0,4475, B 0,2363/0,2504 và C v2 0,5408/0,1836. EM và Receipt Acc để trống vì tệp `val_so_sanh_ABC_v0_v1.csv` không có trong repo.
+
+Độ trễ test trong bảng là trung bình. Theo bảng khoanh vùng đã lưu, B đạt mAP50 0,8829 và mAP50–95 0,5955.
 
 ---
 

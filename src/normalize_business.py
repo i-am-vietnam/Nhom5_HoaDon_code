@@ -49,10 +49,12 @@ def normalize_amount(value):
     if not numbers:
         return None
     token = numbers[-1]
+    sign = -1 if token[0] in "-−" else 1
+    token = token.lstrip("-−+")
     if re.fullmatch(r"(?:\d+|\d{1,3}(?P<sep>[.,])\d{3}(?:(?P=sep)\d{3})*)", token):
-        return int(re.sub(r"[.,]", "", token))
+        return sign * int(re.sub(r"[.,]", "", token))
     if re.fullmatch(r"(?:\d+[.,]|\d{1,3}(?:,\d{3})+\.|\d{1,3}(?:\.\d{3})+,)00", token):
-        return int(re.sub(r"[.,]", "", token[:-3]))
+        return sign * int(re.sub(r"[.,]", "", token[:-3]))
     return None
 
 
@@ -71,6 +73,23 @@ def normalize(record):
             "date": day, "time": hour, "total_cost_vnd": amount, "raw": raw, "flags": flags}
 
 
+def csv_content(rows):
+    with StringIO(newline="") as target:
+        writer = csv.DictWriter(target, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+        return target.getvalue().encode("utf-8-sig")
+
+
+def export_contents(stem, rows):
+    csv_rows = [{**row, "raw": json.dumps(row["raw"], ensure_ascii=False),
+                 "flags": json.dumps(row["flags"])} for row in rows]
+    return {
+        stem.with_suffix(".json"): (json.dumps(rows, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
+        stem.with_suffix(".csv"): csv_content(csv_rows),
+    }
+
+
 def main():
     from .evaluate import load_jsonl
     from .prepare_data import write_new
@@ -84,20 +103,13 @@ def main():
     if not rows:
         parser.error("Tệp dự đoán rỗng.")
     stem = args.output_stem or args.drive_root / "exports" / args.pred.stem
-    json_path, csv_path = stem.with_suffix(".json"), stem.with_suffix(".csv")
-    with StringIO(newline="") as target:
-        writer = csv.DictWriter(target, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows({**row, "raw": json.dumps(row["raw"], ensure_ascii=False),
-                          "flags": json.dumps(row["flags"])} for row in rows)
-        csv_bytes = target.getvalue().encode("utf-8-sig")
-    json_bytes = (json.dumps(rows, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    for path, content in ((json_path, json_bytes), (csv_path, csv_bytes)):
+    contents = export_contents(stem, rows)
+    for path, content in contents.items():
         if path.exists() and path.read_bytes() != content:
             raise FileExistsError(f"CẦN XÁC NHẬN – G3: {path}")
-    write_new(json_path, json_bytes)
-    write_new(csv_path, csv_bytes)
-    print(f"BAO CAO | {len(rows)} ảnh | {json_path} | {csv_path}")
+    for path, content in contents.items():
+        write_new(path, content)
+    print(f"BAO CAO | {len(rows)} ảnh | {' | '.join(map(str, contents))}")
 
 
 if __name__ == "__main__":

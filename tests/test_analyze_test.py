@@ -4,11 +4,35 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from src.analyze_test import GROUPS, cost_flags, e3_scores, save_outputs
+from src.analyze_test import GROUPS, cost_flags, e3_scores, save_outputs, update_report_addenda
 from src.config import FIELDS
 
 
 class AnalyzeTest(unittest.TestCase):
+    def test_e2_replaces_pending_note_and_preserves_original_report(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            results = root / "results"
+            results.mkdir()
+            report = results / "bang_bao_cao.md"
+            report.write_bytes(b"# Existing\n")
+            business = results / "dung_gia_tri_nghiep_vu.csv"
+            business.write_text("phuong_phap,truong,gt_chuan_hoa_duoc,du_doan_dung,ty_le_dung\n"
+                                "A,date,2,1,0.5\n", encoding="utf-8")
+            update_report_addenda(root)
+            pending = report.read_text(encoding="utf-8")
+            self.assertIn("| A | Ngày | 1 | 2 | 50.00% |", pending)
+            self.assertIn("Chờ kết quả VietOCR", pending)
+            (results / "e2_test.csv").write_text("field,images,cer_gt_crops,cer_yolo_crops\n"
+                                               "ALL,115,0.1,0.2\n", encoding="utf-8")
+            update_report_addenda(root)
+            final = report.read_text(encoding="utf-8")
+            self.assertTrue(final.startswith("# Existing\n"))
+            self.assertIn("| ALL | 115 | 0.1000 | 0.2000 |", final)
+            self.assertEqual(final.count("## E2"), 1)
+            update_report_addenda(root)
+            self.assertEqual(len(list((results / "runs").glob("bang_bao_cao_backup_before_e2_*.md"))), 2)
+
     def test_group_scores_use_each_groups_own_denominator(self):
         gt = {group: {"fields": dict.fromkeys(FIELDS, "abc")} for group in GROUPS}
         pred = {group: {**row, "error": None, "latency_ms": None} for group, row in gt.items()}

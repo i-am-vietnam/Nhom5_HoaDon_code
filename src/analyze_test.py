@@ -242,6 +242,66 @@ def save_outputs(root, outputs, confirm_g3):
             write_new(path, content)
 
 
+ADDENDA_START = "<!-- buoc-8.1:start -->"
+ADDENDA_END = "<!-- buoc-8.1:end -->"
+
+
+def report_addenda(root):
+    results = root / "results"
+    e2_path = results / "e2_test.csv"
+    business_path = results / "dung_gia_tri_nghiep_vu.csv"
+    e2 = table(("Trường", "Số ảnh", "CER hộp GT", "CER hộp YOLO"), [
+        (row["field"], row["images"], metric(row["cer_gt_crops"]), metric(row["cer_yolo_crops"]))
+        for row in read_csv(e2_path)
+    ]) if e2_path.is_file() else "Chờ kết quả VietOCR trên hộp GT từ `10_e2_test.ipynb`."
+    business_labels = {"date": "Ngày", "time": "Giờ", "total_cost_vnd": "Tiền (VND)"}
+    business = table(("Phương pháp", "Giá trị", "Đúng", "GT chuẩn hóa được", "Tỷ lệ đúng"), [
+        (row["phuong_phap"], business_labels[row["truong"]], row["du_doan_dung"], row["gt_chuan_hoa_duoc"],
+         f"{float(row['ty_le_dung']):.2%}" if row["ty_le_dung"] else "—")
+        for row in read_csv(business_path)
+    ]) if business_path.is_file() else "Chờ bảng `results/dung_gia_tri_nghiep_vu.csv` từ bước 7."
+    return "\n\n".join((
+        ADDENDA_START,
+        "## E2 · VietOCR trên hộp GT và hộp YOLO",
+        ("So trên cùng 115 ảnh test và nhãn gt_v1. VietOCR đọc hộp GT với trọng số đã khóa, lề "
+         "ngang 3 px, dọc 2 px, chuyển BGR sang RGB, ghép dòng theo trục ngang (a). "
+         "CER hộp YOLO lấy từ dự đoán B đã lưu. Đây là phép chẩn đoán ảnh hưởng của hộp vùng."),
+        e2,
+        "## Lặp từ khi Donut giải mã tham lam (greedy)",
+        ("Donut lặp “tiền hàng” ở `bxoir` và `wbfza`, lặp “cộng” và “T.Quảng” ở `vwnco`. "
+         "Khoảng cách chỉnh sửa của C/B trên ba ảnh lần lượt là 160/10, 116/0 và 78/44. "
+         "Năm ảnh có khoảng cách lớn nhất chiếm 402/823 phép sửa TOTAL_COST của C. "
+         "Một số nhãn test cũng lặp từ, chẳng hạn nhãn `bxoir` có “Cộng tiền hàng tiền hàng”. "
+         "Nhãn test đã khóa nên giữ nguyên."),
+        ("Hướng phát triển sau v1.0 gồm thử `no_repeat_ngram_size`, `repetition_penalty` và "
+         "rà soát nhãn lặp từ trong tập train. Kết quả v1.0 dùng giải mã tham lam và nhãn đã khóa."),
+        "## Chỉ số phụ · Đúng giá trị nghiệp vụ",
+        ("Chuẩn hóa GT và dự đoán bằng cùng hàm. Mẫu số của từng dòng là số ảnh có GT chuẩn hóa được. "
+         "Bảng này báo riêng theo R2."),
+        business,
+        ADDENDA_END,
+    ))
+
+
+def update_report_addenda(root):
+    path = root / "results/bang_bao_cao.md"
+    original = path.read_bytes()
+    document = original.decode("utf-8")
+    start = document.find(ADDENDA_START)
+    end = document.find(ADDENDA_END)
+    block = report_addenda(root)
+    if start < 0 and end < 0:
+        updated = f"{document.rstrip()}\n\n{block}\n"
+    elif 0 <= start < end:
+        updated = document[:start] + block + document[end + len(ADDENDA_END):]
+    else:
+        raise ValueError("Mốc khối bổ sung 8.1 trong báo cáo không hợp lệ.")
+    if updated.encode() != original:
+        backup = root / "results/runs" / f"bang_bao_cao_backup_before_e2_{digest(original)}.md"
+        replace_with_backup(path, updated.encode(), original, backup)
+    return path
+
+
 def run(root, val_table=None, *, confirm_g3=False):
     from .post_test import load_test
 
@@ -269,6 +329,7 @@ def run(root, val_table=None, *, confirm_g3=False):
     if not required_val <= {(row["gt_version"], row["method"]) for row in val_rows}:
         raise ValueError("Bảng G8 thiếu dòng A/B/C cho val gt_v0 hoặc gt_v1.")
     report = build_report(scores, devices, detection, val_rows, costs, val_costs)
+    report += "\n" + report_addenda(root) + "\n"
     total_cost = {method: next(row for row in scores[method]["per_field"] if row["field"] == "TOTAL_COST")
                   for method in ("B", "C")}
     counts = {key: sum(row[key] for row in costs) for key in COST_LABELS}

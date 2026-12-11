@@ -536,7 +536,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 6.1 Khóa v1.0 | Leader đã duyệt | 11/12/2026 | Tag Git `v1.0` cho commit khóa. Biên bản checksum và bản mã nguồn trên Drive ghi ở chế độ `RECORD_LOCK_ONLY=True`. |
 | 6.2–6.3 Chạy test | Đã xong | 11/12/2026 | Test `v1.0` chạy đúng một lượt (13:05–13:18, gt_v1, 115 ảnh, 0 lỗi mỗi phương pháp). |
 | 7 Chuẩn hóa, xuất JSON/CSV | Đã xong | 11/12/2026 | Đã xuất từ 345 dự đoán đã lưu, có bảng tỷ lệ chuẩn hóa và chỉ số nghiệp vụ riêng. |
-| 8 Phân tích E2/E3/lỗi | G4 chờ giao bảng cho H1 | 11/12/2026 | Đã có E3, phân tích TOTAL_COST, bảng báo cáo và workbook. E2 chờ tệp VietOCR trên hộp GT test đã lưu. |
+| 8 Phân tích E2/E3/lỗi | G4 chờ giao bảng cho H1 | 11/12/2026 | Đã có E3, phân tích TOTAL_COST, bảng báo cáo và workbook. E2 đã chuẩn bị notebook T4 và chờ số đo VietOCR trên hộp GT. |
 | 9 Báo cáo, slide | Chưa làm | | |
 
 ### 13.2. Quyết định và phát hiện quan trọng (ghi nối tiếp)
@@ -615,6 +615,8 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 11/12/2026: `08_export.ipynb` (CPU) tái lập xuất JSON/CSV UTF-8 BOM và bảng `results/chuan_hoa.csv`. Chuẩn hóa nghiệp vụ xử lý số tiền trả hàng âm như `-11.000đ`. Tỷ lệ đúng ngày, giờ và số tiền dùng số ảnh có GT chuẩn hóa được làm mẫu số và ghi riêng theo R2.
 - 11/12/2026: `09_phan_tich_test.ipynb` (CPU) tổng hợp E3, lỗi TOTAL_COST và các bảng báo cáo từ tệp đã lưu. Nhóm E3 PHAI_MUC+NHAU_GAP có 14 ảnh và chỉ mang tính tham khảo. Phân loại nghi ảo giác cần người duyệt đối chiếu ảnh. E2 thiếu kết quả VietOCR hộp GT test đã lưu. Khi có tệp này, đối chiếu với dự đoán B đã lưu ở cấu hình khóa. **CẦN XÁC NHẬN – G4** để giao workbook phân tích lỗi cho H1.
 - 11/12/2026: Workbook H1 có 923 trường sai trên 115 ảnh (A 372, B 341, C 210). TOTAL_COST của C có CER test 0,3205, val v0 0,2087, val v1 0,1374. B đạt CER test 0,2360 ở trường này. Năm ảnh có số phép sửa lớn nhất chiếm 402/823 phép sửa của C. Các bảng chi tiết được xuất vào `results/`.
+- 11/12/2026: Leader cho phép E2 đọc riêng hộp GT test bằng VietOCR. `10_e2_test.ipynb` dùng GPU T4, đối chiếu trọng số và cấu hình VietOCR với SHA-256 đã khóa, dùng lề ngang 3 px và dọc 2 px, chuyển BGR sang RGB, ghép dòng theo trục ngang (a). Chấm CER theo trường trên gt_v1 và so với B từ `preds/B_test.jsonl` đã lưu. Notebook tạo `cache/vietocr_gtcrops_test.jsonl`, `results/e2_test.csv` và cập nhật mục E2 trong báo cáo sau khi sao lưu. Chưa chạy lượt VietOCR trên Colab trong phiên chuẩn bị này.
+- 11/12/2026: Đối chiếu dự đoán C đã lưu, Donut giải mã tham lam (greedy) lặp “tiền hàng” ở `bxoir` và `wbfza`, lặp “cộng” và “T.Quảng” ở `vwnco`. Năm ảnh chiếm 402/823 phép sửa TOTAL_COST. Nhãn test có thể lặp cụm từ (ví dụ “Cộng tiền hàng tiền hàng” ở `bxoir`) và giữ nguyên vì đã khóa. Thử `no_repeat_ngram_size`, `repetition_penalty` và làm sạch nhãn lặp từ trên train là hướng phát triển sau v1.0. Bổ sung bảng đúng giá trị nghiệp vụ ngày, giờ và tiền vào báo cáo dưới dạng chỉ số phụ theo R2.
 
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |

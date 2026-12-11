@@ -7,13 +7,14 @@ import json
 from io import StringIO
 from pathlib import Path
 
-from .config import DRIVE_ROOT
+from .config import DRIVE_ROOT, LABEL2ID
 from .evaluate import evaluate, load_jsonl, paired_images, validate_method
 
 GT_PATH = "data/gt/gt_test_v1.jsonl"
 SPLIT_PATH = "data/splits/test.txt"
 ORACLE_PATH = "cache/vietocr_gtcrops_test.jsonl"
 METHODS = ("A", "B", "C")
+OCR_FILES = ("vietocr-base.yml", "vietocr-vgg-transformer.yml", "vietocr-vgg-transformer.pth")
 
 
 def load_test(root):
@@ -35,6 +36,56 @@ def load_test(root):
         paired_images(gt, pred)
         preds[method] = pred
     return gt, preds
+
+
+def save_gt_crops(root, output):
+    """Chỉ đọc các hộp GT đã khóa bằng VietOCR."""
+    from .method_b_yolo_vietocr import join_detections, make_reader, recognize_regions
+    from .prepare_data import write_new
+    from .preprocess import read_image
+    import torch
+
+    gt, _ = load_test(root)
+    lock = json.loads((root / "logs/test_v1.0_started.json").read_text(encoding="utf-8-sig"))
+    if lock.get("tag") != "v1.0" or lock.get("gt_path") != GT_PATH:
+        raise ValueError("Cần biên bản test v1.0 và đường dẫn gt_test_v1 đã khóa.")
+    if (lock["B"]["margin_x"], lock["B"]["margin_y"]) != (3, 2):
+        raise ValueError("Cấu hình B phải có lề ngang 3 px và lề dọc 2 px.")
+    source = root / "data/images_pre"
+    for key in gt:
+        if Path(key).name != key or not (source / key).is_file():
+            raise FileNotFoundError(f"Không thấy ảnh tiền xử lý: {key}")
+    locked_files = (GT_PATH, SPLIT_PATH, *(f"cache/torch/{name}" for name in OCR_FILES))
+    for name in locked_files:
+        path = root / name
+        with path.open("rb") as stream:
+            actual = hashlib.file_digest(stream, "sha256").hexdigest()
+        if actual != lock["sha256"][name]:
+            raise ValueError(f"SHA-256 khác biên bản v1.0: {name}")
+    if not torch.cuda.is_available() or "T4" not in torch.cuda.get_device_name(0):
+        raise RuntimeError("Chọn Colab GPU T4 để đọc hộp GT bằng VietOCR.")
+    print(f"E2 | {torch.cuda.get_device_name(0)} | VietOCR | lề ngang 3, dọc 2 px", flush=True)
+    reader = make_reader(root / "cache/torch")
+    rows = []
+    skipped = 0
+    for key, row in gt.items():
+        image = read_image(source / key)
+        height, width = image.shape[:2]
+        regions = []
+        for box in row["boxes"]:
+            x1, y1, x2, y2 = box["bbox"]
+            if min(width, x2) <= max(0, x1) or min(height, y2) <= max(0, y1):
+                skipped += 1
+                continue
+            regions.append((box["bbox"], LABEL2ID[box["label"]], 1.0))
+        boxes = recognize_regions(image, reader, regions, 3, vertical_margin=2)
+        rows.append({"image_id": key, "method": "B_GT", "fields": join_detections(boxes),
+                     "boxes": boxes, "latency_ms": None, "error": None})
+        if len(rows) % 20 == 0:
+            print(f"E2 | Đã đọc {len(rows)}/{len(gt)} ảnh", flush=True)
+    content = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+    write_new(output, content.encode("utf-8"))
+    print(f"E2 | {len(rows)} ảnh | {skipped} hộp ngoài ảnh hoặc rỗng | {output}", flush=True)
 
 
 def run_e2(root, oracle_path):
@@ -77,15 +128,29 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--drive-root", type=Path, default=DRIVE_ROOT)
     parser.add_argument("--oracle", type=Path, help="Tệp pred JSONL VietOCR trên hộp GT test đã lưu")
+    parser.add_argument("--read-gt-crops", action="store_true", help="Đọc hộp GT bằng VietOCR khi chưa có cache")
+    parser.add_argument("--update-report", action="store_true", help="Sao lưu và bổ sung bang_bao_cao.md")
     args = parser.parse_args(argv)
     oracle_path = args.oracle or args.drive_root / ORACLE_PATH
-    if not oracle_path.is_file():
+    if args.read_gt_crops and not oracle_path.exists():
+        save_gt_crops(args.drive_root, oracle_path)
+    print("=== BAO CAO ===")
+    if oracle_path.is_file():
+        rows = run_e2(args.drive_root, oracle_path)
+        lines = [f"{row['field']} | CER hộp GT {row['cer_gt_crops']} | CER hộp YOLO {row['cer_yolo_crops']}"
+                 for row in rows]
+        print("\n".join(lines))
+        if args.read_gt_crops:
+            from .prepare_data import write_new
+
+            report = "\n".join(["# E2 test v1.0 — CER theo trường", *lines, ""])
+            write_new(args.drive_root / "logs/e2_test.md", report.encode())
+    else:
         print(f"E2 chưa tính được vì thiếu dự đoán VietOCR hộp GT đã lưu tại {oracle_path}.")
-        return
-    rows = run_e2(args.drive_root, oracle_path)
-    print("E2 từ tệp đã lưu. Cần đối chiếu cấu hình cắt hộp GT trong biên bản của bộ đệm.")
-    for row in rows:
-        print(f"{row['field']} | CER hộp GT {row['cer_gt_crops']} | CER hộp YOLO {row['cer_yolo_crops']}")
+    if args.update_report:
+        from .analyze_test import update_report_addenda
+
+        print(f"Báo cáo: {update_report_addenda(args.drive_root)}")
 
 
 if __name__ == "__main__":

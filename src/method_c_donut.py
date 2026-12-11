@@ -22,7 +22,7 @@ def load_checkpoint(checkpoint):
     return model, processor, tuple(state["size"]), state["max_length"]
 
 
-def run(root, checkpoint, output, *, generations=None):
+def run(root, checkpoint, output, *, generations=None, variant="legacy"):
     import torch
     from transformers import DonutProcessor
 
@@ -40,7 +40,7 @@ def run(root, checkpoint, output, *, generations=None):
     gt = load_jsonl(root / "data/gt/gt_val.jsonl")
     scores, predictions = score_val(torch, model.to("cuda"), processor, root / "data/images_pre", gt, size, max_length,
                                     generations=generations)
-    directory = write_val(root, scores, predictions)
+    directory = write_val(root, scores, predictions, variant=variant)
     if output is not None:
         write_new(output, (directory / "C_val.jsonl").read_bytes())
     print(f"BAO CAO | Donut val: {scores['summary']} | {directory}")

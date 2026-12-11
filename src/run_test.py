@@ -40,6 +40,7 @@ def tagged_commit(confirmed, *, code=None):
 
 
 def locked_inputs(root, commit):
+    from .donut_v2_val import CHECKPOINT, published_v2
     from .official_val import B_CONF, B_IMGSZ, B_MARGIN_X, B_MARGIN_Y, approved_predictions
 
     def read_json(relative):
@@ -48,13 +49,17 @@ def locked_inputs(root, commit):
     gt_version = read_json("logs/gt_version.json")
     if gt_version["version"] != "gt_v1":
         raise RuntimeError(f"{G5}: chưa công bố gt_v1 sau G3.")
+    gt_path = gt_version.get("paths", {}).get("test")
+    if gt_path != "data/gt/gt_test_v1.jsonl":
+        raise RuntimeError(f"{G5}: biên bản gt_v1 chưa trỏ đúng tệp nhãn.")
     approved_predictions(root)
     official = read_json("logs/val_official.json")
     a_profile = (Path(official["run"]) / "rules_from_train.json").relative_to(root)
-    checkpoint = root / "models/donut/best"
+    accepted_c = published_v2(root)
+    checkpoint = root / CHECKPOINT
     if not (checkpoint / "state.json").is_file() or not list(checkpoint.glob("*.safetensors")):
         raise RuntimeError(f"{G5}: chưa có Donut best đã chọn trên val.")
-    paths = [a_profile, Path("models/yolo/best.pt"), Path("data/gt/gt_test_v1.jsonl"),
+    paths = [a_profile, Path("models/yolo/best.pt"), Path(gt_path),
              Path("data/splits/test.txt"), Path("data/splits/val.txt"),
              Path("cache/torch/vietocr-base.yml"), Path("cache/torch/vietocr-vgg-transformer.yml"),
              Path("cache/torch/vietocr-vgg-transformer.pth")]
@@ -67,15 +72,21 @@ def locked_inputs(root, commit):
             checksums[path.as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
     if checksums[a_profile.as_posix()] != official["A_profile_sha256"]:
         raise RuntimeError(f"{G5}: tệp luật A khác bản đã chấm val.")
-    if checksums["data/gt/gt_test_v1.jsonl"] != gt_version["sha256"]["test"]:
+    if checksums[gt_path] != gt_version["sha256"]["test"]:
         raise RuntimeError(f"{G5}: GT test khác bản đã công bố ở G3.")
+    if (checksums[(CHECKPOINT / "state.json").as_posix()] != accepted_c["state_sha256"]
+            or checksums[(CHECKPOINT / "tokenizer.json").as_posix()] != accepted_c["tokenizer_sha256"]):
+        raise RuntimeError(f"{G5}: Donut v2 đổi trong khi ghi biên bản khóa.")
     import torch
 
     if not torch.cuda.is_available() or "T4" not in torch.cuda.get_device_name(0):
         raise RuntimeError("Chọn Colab GPU T4 theo mục 8.5.")
     packages = ("rapidocr", "onnxruntime", "ultralytics-opencv-headless", "vietocr", "torch", "transformers",
                 "opencv-python-headless")
-    return {"tag": TAG, "commit": commit, "gt": "gt_v1", "a_profile": a_profile.as_posix(), "sha256": checksums,
+    return {"tag": TAG, "commit": commit, "gt": "gt_v1", "gt_path": gt_path,
+            "a_profile": a_profile.as_posix(), "sha256": checksums,
+            "C": {"checkpoint": CHECKPOINT.as_posix(), "run": accepted_c["checkpoint_run"],
+                  "epoch": accepted_c["checkpoint_epoch"], "tokenizer": "metaspace_never"},
             "B": {"conf": B_CONF, "margin_x": B_MARGIN_X, "margin_y": B_MARGIN_Y, "imgsz": B_IMGSZ},
             "devices": {"A": "CPU (ONNX Runtime)", "B": torch.cuda.get_device_name(0), "C": torch.cuda.get_device_name(0)},
             "versions": {name: version(name) for name in packages}}
@@ -164,7 +175,7 @@ def run(root, lock):
 
     # OMP/ORT và thiết bị CUDA dùng chung runtime, với RapidOCR cố định CPU.
     source = root / "data/images_pre"
-    gt_path = root / "data/gt/gt_test_v1.jsonl"
+    gt_path = root / lock["gt_path"]
     gt = load_jsonl(gt_path)
     ids = (root / "data/splits/test.txt").read_text(encoding="utf-8-sig").split()
     warmup = (root / "data/splits/val.txt").read_text(encoding="utf-8-sig").split()
@@ -186,7 +197,7 @@ def run(root, lock):
     if detector.names != {index: label for label, index in LABEL2ID.items()}:
         raise ValueError("Sơ đồ lớp YOLO khác cấu hình.")
     reader = make_reader(root / "cache/torch")
-    model, processor, size, max_length = load_checkpoint(root / "models/donut/best")
+    model, processor, size, max_length = load_checkpoint(root / lock["C"]["checkpoint"])
     model.eval()
     b = lock["B"]
 

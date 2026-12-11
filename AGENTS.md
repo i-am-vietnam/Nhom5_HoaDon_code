@@ -532,7 +532,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 4.3–4.5 Suy luận YOLO + VietOCR | G8 đã duyệt | 09/12/2026 | Đã chạy E2 và quét lề từ hộp YOLO lưu đệm. |
 | 4 Phương pháp B (val) | G8 đã duyệt | 09/12/2026 | Khóa imgsz 960, conf 0,40, lề ngang 3 px và dọc 2 px. Chờ notebook chính thức dùng cache. |
 | 5.1–5.4 Chuẩn bị, huấn luyện và chọn checkpoint Donut | Huấn luyện xong | 10/12/2026 | Dừng sớm ở epoch 18. Chọn epoch 12 theo macro F1 val. |
-| 5.5 Dự đoán C chính thức trên val | G8 chưa duyệt | 10/12/2026 | Có dự đoán epoch 12. Xác nhận lỗi mất dấu cách từ mã hóa. Chuẩn bị Donut v2 và chờ kiểm tra thử trên GPU trước G2. |
+| 5.5 Dự đoán C chính thức trên val | Chờ G8 lần 2 và G3 cho C | 11/12/2026 | G2 Donut v2 đã duyệt. Chuẩn bị `04_C_v2_val.ipynb` để đối chiếu best với cả val v0 và v1. |
 | 6.1 Khóa v1.0 | Chờ C, gt_v1 và G5 | 09/12/2026 | Chưa gắn tag. Notebook có chế độ ghi biên bản cấu hình sau khi có tag và xác nhận. |
 | 6.2–6.3 Chạy test | Đã chuẩn bị notebook | 09/12/2026 | `06_test.ipynb` có chốt G5. Chưa chạy trên Colab. |
 | 7 Chuẩn hóa, xuất JSON/CSV | 7.1 đã kiểm thử cục bộ | 09/12/2026 | Đã thử tám chuỗi mẫu. Chưa xuất từ dự đoán test. |
@@ -604,6 +604,10 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 09/12/2026: 7.1 dùng ngày trước tháng, kiểm tra ngày hợp lệ và giữ nguyên chuỗi thô khi xuất. `36,490.00` thành 36.490 VND. `6.500.00` trả `null` với cờ `amount_uncertain` vì dùng cùng dấu cho hai vai trò.
 - 08/12/2026: Thêm chế độ tự chạy ở mục 0, điều 11. Chế độ áp dụng khi người làm chính nói "Tiếp tục theo AGENTS.md" và có tám cổng xác nhận G1–G8.
 - …
+
+- 11/12/2026: Leader xác nhận gt_v1 đã chốt qua G3 với 68 trường sửa tại `logs/gt_version.json`. Giá trị `-11.000đ` của `yjpdv` đúng vì có dòng trả hàng. Nhãn test khóa từ 11/12.
+- 11/12/2026: Leader duyệt nhánh (i) ở G8 tokenizer và G2 Donut v2 với `metaspace_never`. Chọn epoch theo macro F1 trên val gt_v0 như A/B, hòa thì xét CER. Báo cáo cuối chấm cả v0 và v1. Lượt `train_20261211T011644651847Z` có best hiện tại epoch 8, macro F1 0,5221, CER 0,2236, khoảng 8 phút/epoch theo leader. Giữ checkpoint và lượt val của C cũ epoch 12 làm bằng chứng.
+- 11/12/2026: `04_C_v2_val.ipynb` kiểm tra run, epoch và tokenizer trước suy luận val. Lưu chuỗi sinh, biên bản `logs/C_v2_val_g8.json`, bảng A/B/C/C cũ trên v0 và v1, cùng phân tích lỗi. Mặc định dừng ở G8 và G3. Chỉ thay dự đoán C sau khi bật `CONFIRM_G3_C`, có sao lưu. Bước 6 đã chuẩn bị khóa Donut v2 và lấy đường dẫn gt_test_v1 từ biên bản nhãn. Chưa gắn tag hay chạy test.
 
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |

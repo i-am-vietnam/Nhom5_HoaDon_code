@@ -77,6 +77,19 @@ def stage(root, a_profile, b_cache):
     return output
 
 
+def replace_with_backup(target, content, original, backup):
+    write_new(backup, original)
+    with NamedTemporaryFile(dir=target.parent, delete=False) as temporary:
+        temporary.write(content)
+        path = Path(temporary.name)
+    try:
+        if target.read_bytes() != original:
+            raise FileExistsError(f"Tệp vừa thay đổi: {target}.")
+        path.replace(target)
+    finally:
+        path.unlink(missing_ok=True)
+
+
 def publish(root, output, confirmed):
     manifest_path = output / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -99,16 +112,7 @@ def publish(root, output, confirmed):
         if target not in conflicts:
             write_new(target, content)
             continue
-        write_new(output / "backup_before_g3" / target.name, old)
-        with NamedTemporaryFile(dir=target.parent, delete=False) as temporary:
-            temporary.write(content)
-        path = Path(temporary.name)
-        try:
-            if target.read_bytes() != old:
-                raise FileExistsError(f"Tệp vừa thay đổi: {target}.")
-            path.replace(target)
-        finally:
-            path.unlink(missing_ok=True)
+        replace_with_backup(target, content, old, output / "backup_before_g3" / target.name)
     if not receipt.exists():
         write_new(receipt, manifest_path.read_bytes())
     print(f"BAO CAO | Đã công bố preds/A_val.jsonl và preds/B_val.jsonl | {receipt}", flush=True)

@@ -34,7 +34,7 @@ def report(root):
     gt = load_jsonl(root / "data/gt/gt_val.jsonl")
     stripped_gt = no_spaces(gt)
     comparison = []
-    for method, pred in official_abc(root).items():
+    for method, pred in official_abc(root, legacy_c=True).items():
         main = evaluate(gt, pred)["summary"]
         diagnostic = evaluate(stripped_gt, no_spaces(pred))["summary"]
         comparison.append({"method": method, "cer_chinh": main["cer"], "em_chinh": main["exact_match"],

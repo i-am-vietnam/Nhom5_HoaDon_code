@@ -235,12 +235,19 @@ def csv_bytes(columns, rows):
         return buffer.getvalue().encode("utf-8-sig")
 
 
-def official_abc(root):
+def official_abc(root, *, legacy_c=False):
     paths = {**official_ab(root), "C": prediction_path(root, "C")}
-    receipt = root / "logs/C_val_g8.json"
-    if (not receipt.is_file() or not paths["C"].is_file()
-            or digest(paths["C"].read_bytes()) != json.loads(receipt.read_text(encoding="utf-8"))["pred_sha256"]):
-        raise ValueError("Cần dự đoán C chính thức từ 04_C_val.ipynb trước khi so sánh.")
+    legacy = root / "logs/C_val_g8.json"
+    receipts = [legacy]
+    if legacy_c:
+        paths["C"] = root / json.loads(legacy.read_text(encoding="utf-8"))["run"] / "C_val.jsonl"
+    else:
+        receipts.insert(0, root / "logs/C_v2_val_g8.json")
+    if not paths["C"].is_file() or not any(
+        receipt.is_file() and digest(paths["C"].read_bytes()) ==
+        json.loads(receipt.read_text(encoding="utf-8"))["pred_sha256"] for receipt in receipts
+    ):
+        raise ValueError("Cần dự đoán C val chính thức trước khi so sánh.")
     result = {}
     for method, path in paths.items():
         result[method] = load_jsonl(path)

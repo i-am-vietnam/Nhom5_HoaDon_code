@@ -536,7 +536,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 6.1 Khóa v1.0 | Leader đã duyệt | 11/12/2026 | Tag Git `v1.0` cho commit khóa. Biên bản checksum và bản mã nguồn trên Drive ghi ở chế độ `RECORD_LOCK_ONLY=True`. |
 | 6.2–6.3 Chạy test | Đã xong | 11/12/2026 | Test `v1.0` chạy đúng một lượt (13:05–13:18, gt_v1, 115 ảnh, 0 lỗi mỗi phương pháp). |
 | 7 Chuẩn hóa, xuất JSON/CSV | Đã xong | 11/12/2026 | Đã xuất từ 345 dự đoán đã lưu, có bảng tỷ lệ chuẩn hóa và chỉ số nghiệp vụ riêng. |
-| 8 Phân tích E2/E3/lỗi | G4 chờ giao bảng cho H1 | 11/12/2026 | E2 và E3 đã xong. Bảng phân loại tự động có 562/923 dòng cần duyệt. Chờ H1 trước khi tổng hợp mã cuối. |
+| 8 Phân tích E2/E3/lỗi | G4 chờ giao bảng v2 cho H1 | 11/12/2026 | E2 đã lọc cả hai cột theo cùng cặp ảnh–trường. Workbook v2 có 500/923 dòng cần duyệt. Chờ H1 trước khi tổng hợp mã cuối. |
 | 9 Báo cáo, slide | Chưa làm | | |
 
 ### 13.2. Quyết định và phát hiện quan trọng (ghi nối tiếp)
@@ -619,6 +619,8 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 11/12/2026: Đối chiếu dự đoán C đã lưu, Donut giải mã tham lam (greedy) lặp “tiền hàng” ở `bxoir` và `wbfza`, lặp “cộng” và “T.Quảng” ở `vwnco`. Năm ảnh chiếm 402/823 phép sửa TOTAL_COST. Nhãn test có thể lặp cụm từ (ví dụ “Cộng tiền hàng tiền hàng” ở `bxoir`) và giữ nguyên vì đã khóa. Thử `no_repeat_ngram_size`, `repetition_penalty` và làm sạch nhãn lặp từ trên train là hướng phát triển sau v1.0. Bổ sung bảng đúng giá trị nghiệp vụ ngày, giờ và tiền vào báo cáo dưới dạng chỉ số phụ theo R2.
 - 11/12/2026: Xác nhận E2 test đã lưu đủ 115 ảnh. CER chung VietOCR hộp GT là 0,2059, hộp YOLO là 0,2389. Riêng TOTAL_COST lần lượt là 0,3314 và 0,2360. Dùng cache từng ảnh của E2 để phân loại lỗi B.
 - 11/12/2026: Bước 8.3 dùng bằng chứng từ tệp đã lưu, với 9 mã lỗi mục 10.1. Drive chưa có cache RapidOCR toàn ảnh test. Các dòng OCR đã gán trong dự đoán A chỉ xác nhận nội dung hiện diện, các ca thiếu bằng chứng được hạ độ tin cậy. Workbook `sheets/phan_tich_loi_tu_dong.xlsx` có 923 dòng ở `tat_ca`, 562 dòng ở `can_duyet` (A 264, B 121, C 177), gồm 472 dòng THAP và 90 mẫu CAO chọn 20% theo phương pháp, seed 42. Giữ bản gốc cho đến khi có G3. **CẦN XÁC NHẬN – G4** để gửi H1. Sau khi H1 duyệt, bật `TONG_HOP` trong `11_phan_loai_loi.ipynb` để xuất tần suất lỗi, tỷ lệ đồng ý, Cohen’s kappa và ví dụ minh họa.
+- 11/12/2026: Đối chiếu changelog đã chốt (68 dòng val + test) với hai tệp GT theo checksum. Cả hai nguồn cho 28 cặp test đổi chữ, gồm SELLER 5, ADDRESS 3, TIMESTAMP 4 và TOTAL_COST 16. Hộp v0 giữ nguyên nên loại cùng 28 cặp ở cả hai cột E2. Trên 432 cặp còn lại, CER chung hộp GT/YOLO là 0,1448/0,2274 và TOTAL_COST là 0,1315/0,2390. Bảng cũ lưu tại `results/e2_test_unfiltered.csv` và phụ lục báo cáo. Luật cắt chữ của B không dùng E2 ở các cặp đã loại và gắn THAP để H1 duyệt.
+- 11/12/2026: RapidOCR toàn ảnh test dùng PP-OCRv5 Latin mobile, ONNX Runtime CPU, phiên bản gói và SHA-256 hai trọng số khớp biên bản v1.0. Đã ghi cache dòng `cache/ppocr_test.jsonl` cho 115 ảnh, 0 lỗi. Lượt này chỉ nhằm chẩn đoán, không chạy luật gán A, không cập nhật dự đoán hay độ trễ chính thức. `sheets/phan_tich_loi_tu_dong_v2.xlsx` giữ đủ 923 lỗi và có 500 dòng cần duyệt theo thứ tự C 179, B 131, A 190. Các workbook trước được giữ nguyên. `12_e2_va_loi_v2.ipynb` tái lập trên Colab CPU và dừng G4.
 
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |

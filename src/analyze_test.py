@@ -247,13 +247,38 @@ ADDENDA_END = "<!-- buoc-8.1:end -->"
 
 
 def report_addenda(root):
+    from .post_test import E2_APPENDIX, E2_PATH
+
     results = root / "results"
-    e2_path = results / "e2_test.csv"
+    e2_path = root / E2_PATH
+    appendix_path = root / E2_APPENDIX
     business_path = results / "dung_gia_tri_nghiep_vu.csv"
-    e2 = table(("Trường", "Số ảnh", "CER hộp GT", "CER hộp YOLO"), [
-        (row["field"], row["images"], metric(row["cer_gt_crops"]), metric(row["cer_yolo_crops"]))
-        for row in read_csv(e2_path)
-    ]) if e2_path.is_file() else "Chờ kết quả VietOCR trên hộp GT từ `10_e2_test.ipynb`."
+    e2_rows = read_csv(e2_path) if e2_path.is_file() else []
+    e2 = ["Chờ kết quả VietOCR trên hộp GT từ `10_e2_test.ipynb`."]
+    if e2_rows and "excluded_fields" in e2_rows[0]:
+        e2 = [
+            ("GT v1 sửa chữ nhưng giữ hộp v0. Bảng chính loại cùng các cặp ảnh–trường có chữ đổi giữa v0 và v1 "
+             "ở cả hai cột. CER vẫn lấy tổng số phép sửa chia cho số ký tự GT của các cặp còn lại."),
+            table(("Trường", "Cặp giữ lại", "Cặp bị loại", "CER hộp GT", "CER hộp YOLO"), [
+                (row["field"], row["field_pairs"], row["excluded_fields"],
+                 metric(row["cer_gt_crops"]), metric(row["cer_yolo_crops"])) for row in e2_rows
+            ]),
+        ]
+        if appendix_path.is_file():
+            e2.extend((
+                "### Phụ lục E2 · Bảng chưa lọc",
+                ("Bảng dưới giữ kết quả cũ trên toàn bộ gt_v1. Ở các trường đã sửa chữ, hộp v0 có thể chứa "
+                 "nội dung khác nhãn mới. Ví dụ hộp TOTAL_COST của `mwhyh` và `uqtmx` bao cả hóa đơn."),
+                table(("Trường", "Số ảnh", "CER hộp GT", "CER hộp YOLO"), [
+                    (row["field"], row["images"], metric(row["cer_gt_crops"]), metric(row["cer_yolo_crops"]))
+                    for row in read_csv(appendix_path)
+                ]),
+            ))
+    elif e2_rows:
+        e2 = [table(("Trường", "Số ảnh", "CER hộp GT", "CER hộp YOLO"), [
+            (row["field"], row["images"], metric(row["cer_gt_crops"]), metric(row["cer_yolo_crops"]))
+            for row in e2_rows
+        ])]
     business_labels = {"date": "Ngày", "time": "Giờ", "total_cost_vnd": "Tiền (VND)"}
     business = table(("Phương pháp", "Giá trị", "Đúng", "GT chuẩn hóa được", "Tỷ lệ đúng"), [
         (row["phuong_phap"], business_labels[row["truong"]], row["du_doan_dung"], row["gt_chuan_hoa_duoc"],
@@ -266,7 +291,7 @@ def report_addenda(root):
         ("So trên cùng 115 ảnh test và nhãn gt_v1. VietOCR đọc hộp GT với trọng số đã khóa, lề "
          "ngang 3 px, dọc 2 px, chuyển BGR sang RGB, ghép dòng theo trục ngang (a). "
          "CER hộp YOLO lấy từ dự đoán B đã lưu. Đây là phép chẩn đoán ảnh hưởng của hộp vùng."),
-        e2,
+        *e2,
         "## Lặp từ khi Donut giải mã tham lam (greedy)",
         ("Donut lặp “tiền hàng” ở `bxoir` và `wbfza`, lặp “cộng” và “T.Quảng” ở `vwnco`. "
          "Khoảng cách chỉnh sửa của C/B trên ba ảnh lần lượt là 160/10, 116/0 và 78/44. "

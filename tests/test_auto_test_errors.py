@@ -2,14 +2,29 @@ import unittest
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from openpyxl import load_workbook
 from PIL import Image
 
-from src.auto_test_errors import HEADERS, combine_reviews, make_workbook, previous_reviews, sample_high_confidence
+from src.auto_test_errors import HEADERS, collect_errors, combine_reviews, make_workbook, previous_reviews, sample_high_confidence
+from src.config import FIELDS
 
 
 class AutoTestErrors(unittest.TestCase):
+    def test_revised_b_field_excludes_oracle_and_lowers_confidence(self):
+        fields = dict.fromkeys(FIELDS)
+        truth = {"fields": {**fields, "TOTAL_COST": "1000"}}
+        pred = {"fields": {**fields, "TOTAL_COST": "8000"}, "boxes": [], "latency_ms": None, "error": None}
+        gt = {"receipt.jpg": truth}
+        predictions = {method: {"receipt.jpg": pred} for method in ("A", "B", "C")}
+        oracle = {"receipt.jpg": {"fields": truth["fields"]}}
+        with patch("src.auto_test_errors.classify", return_value=("DOC_SAI_KY_TU", "CAO", "Dòng sai.")) as classify:
+            rows = collect_errors(gt, predictions, oracle, {}, {("receipt.jpg", "TOTAL_COST")})
+        self.assertIsNone(classify.call_args_list[1].kwargs["oracle"])
+        self.assertEqual(rows[1]["do_tin_cay"], "THAP")
+        self.assertIn("E2 loại cặp này", rows[1]["ly_do"])
+
     def test_merge_carries_candidate_review_into_original(self):
         key = ("receipt.jpg", "B", "SELLER")
         merged = combine_reviews({key: (None, "Đã xem")}, {key: ("SAI_LOP", None)})

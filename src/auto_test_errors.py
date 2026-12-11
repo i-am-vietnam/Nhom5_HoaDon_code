@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+import csv
 from io import BytesIO
 import json
 from pathlib import Path
@@ -17,7 +18,7 @@ from .evaluate import evaluate, load_jsonl, paired_images
 from .export_sheets import make_table, thumbnail_jpeg
 from .export_test_errors import ERROR_CODES
 from .official_val import digest, replace_with_backup
-from .post_test import METHODS, ORACLE_PATH, load_test
+from .post_test import E2_PATH, METHODS, ORACLE_PATH, changed_test_fields, load_test
 from .prepare_data import write_new
 from .test_error_rules import classify
 
@@ -28,6 +29,7 @@ WIDTHS = (37, 14, 17, 39, 39, 10, 29, 12, 52, 12, 29, 33)
 CODES = tuple(code for code, _ in ERROR_CODES)
 ORIGINAL = Path("sheets/phan_tich_loi.xlsx")
 CANDIDATE = Path("sheets/phan_tich_loi_tu_dong.xlsx")
+CANDIDATE_V2 = Path("sheets/phan_tich_loi_tu_dong_v2.xlsx")
 
 
 def sample_high_confidence(keys, confidences):
@@ -40,7 +42,7 @@ def sample_high_confidence(keys, confidences):
     return sampled
 
 
-def collect_errors(gt, predictions, oracle, ocr):
+def collect_errors(gt, predictions, oracle, ocr, excluded=frozenset()):
     errors = []
     for method in METHODS:
         for row in evaluate(gt, predictions[method])["detail"]:
@@ -50,8 +52,12 @@ def collect_errors(gt, predictions, oracle, ocr):
             evidence = ocr.get(key)
             if not evidence or evidence.get("error") or not isinstance(evidence.get("lines"), list):
                 evidence = {"lines": predictions["A"][key]["boxes"], "partial": True}
+            changed_b = method == "B" and (key, field) in excluded
             code, confidence, reason = classify(method, row, gt[key], predictions[method][key],
-                                                oracle=oracle.get(key), ocr=evidence)
+                                                oracle=None if changed_b else oracle.get(key), ocr=evidence)
+            if changed_b:
+                confidence = "THAP"
+                reason += " E2 loại cặp này vì chữ GT đổi ở v1 và hộp giữ v0."
             errors.append(dict(zip(HEADERS, (
                 key, method, field, gt[key]["fields"][field], predictions[method][key]["fields"][field],
                 row["cer"], code, confidence, reason, None, None, None,
@@ -140,7 +146,7 @@ def add_picture(sheet, row, column, data):
     sheet.row_dimensions[row].height = max(height, picture.height * 0.75 + 6)
 
 
-def make_workbook(errors, gt, predictions, images_root):
+def make_workbook(errors, gt, predictions, images_root, *, v2=False):
     book = Workbook()
     guide = book.active
     guide.title = "huong_dan"
@@ -156,6 +162,8 @@ def make_workbook(errors, gt, predictions, images_root):
     ):
         guide.append((line,))
     review = [row for row in errors if row["do_tin_cay"] == "THAP" or row["kiem_mau"]]
+    if v2:
+        review.sort(key=lambda row: -METHODS.index(row["phuong_phap"]))
     rows = [tuple(row[column] for column in HEADERS) for row in errors]
     review_rows = [tuple(row[column] for column in HEADERS) for row in review]
     all_sheet = make_table(book, "tat_ca", HEADERS, rows, WIDTHS, "K", ",".join(CODES))
@@ -185,17 +193,26 @@ def make_workbook(errors, gt, predictions, images_root):
     return book, len(review)
 
 
-def run(root, oracle_path, ocr_path, output, *, estimate=False, confirm_g3=False):
+def run(root, oracle_path, ocr_path, output, *, estimate=False, confirm_g3=False, v2=False):
     gt, predictions = load_test(root)
-    if not estimate and (not oracle_path.is_file() or not (root / "results/e2_test.csv").is_file()):
+    if not estimate and (not oracle_path.is_file() or not (root / E2_PATH).is_file()):
         raise FileNotFoundError("Chờ E2 test. Cần cache VietOCR hộp GT và results/e2_test.csv đã lưu.")
     oracle = load_jsonl(oracle_path) if oracle_path.is_file() else {}
     if oracle_path.is_file():
         paired_images(gt, oracle)
     ocr = load_jsonl(ocr_path) if ocr_path.is_file() else {}
+    excluded = changed_test_fields(root, gt) if v2 else frozenset()
+    if v2 and not estimate:
+        if not ocr:
+            raise FileNotFoundError("Chờ cache RapidOCR toàn ảnh test đã lưu cho workbook v2.")
+        paired_images(gt, ocr)
+        with (root / E2_PATH).open(encoding="utf-8-sig", newline="") as stream:
+            first = next(csv.DictReader(stream), {})
+        if first.get("field") != "ALL" or first.get("excluded_fields") != str(len(excluded)):
+            raise ValueError("Bảng E2 chưa khớp số cặp bị loại của nhãn test đã khóa.")
     if not ocr:
         print("Thiếu cache OCR toàn ảnh test. Chỉ dùng dòng A đã lưu làm bằng chứng hiện diện.")
-    errors = collect_errors(gt, predictions, oracle, ocr)
+    errors = collect_errors(gt, predictions, oracle, ocr, excluded)
     print("=== BAO CAO ===")
     for method in METHODS:
         counts = Counter(row["do_tin_cay"] for row in errors if row["phuong_phap"] == method)
@@ -213,7 +230,7 @@ def run(root, oracle_path, ocr_path, output, *, estimate=False, confirm_g3=False
     if original != output and original.is_file():
         combine_reviews(reviews, previous_reviews(original.read_bytes()))
     candidate = root / CANDIDATE
-    if output == original and candidate.is_file():
+    if (output == original or v2) and candidate != output and candidate.is_file():
         combine_reviews(reviews, previous_reviews(candidate.read_bytes()))
     for row in errors:
         key = tuple(row[column] for column in KEY_COLUMNS)
@@ -221,7 +238,7 @@ def run(root, oracle_path, ocr_path, output, *, estimate=False, confirm_g3=False
             row["loai_loi"], row["ghi_chu"] = reviews.pop(key)
     if reviews:
         raise ValueError("Bản cũ có dòng đã duyệt không khớp tập dự đoán v1.0.")
-    book, _ = make_workbook(errors, gt, predictions, root / "data/images_pre")
+    book, _ = make_workbook(errors, gt, predictions, root / "data/images_pre", v2=v2)
     buffer = BytesIO()
     book.save(buffer)
     content = buffer.getvalue()
@@ -231,7 +248,10 @@ def run(root, oracle_path, ocr_path, output, *, estimate=False, confirm_g3=False
         backup = root / "results/runs" / f"phan_tich_loi_before_{digest(previous)}.xlsx"
         replace_with_backup(output, content, previous, backup)
     counts_log = {"workbook": str(output.relative_to(root) if output.is_relative_to(root) else output),
-                  "tong_so": len(errors), "can_duyet": total, "ocr_cached_images": len(ocr)}
+                  "tong_so": len(errors), "can_duyet": total, "ocr_cached_images": len(ocr),
+                  "can_duyet_theo_phuong_phap": dict(Counter(
+                      row["phuong_phap"] for row in errors if row["do_tin_cay"] == "THAP" or row["kiem_mau"]
+                  ))}
     write_new(root / "logs" / f"phan_tich_loi_tu_dong_{digest(content)}.json",
               (json.dumps(counts_log, ensure_ascii=False, indent=2) + "\n").encode())
     print(f"CẦN XÁC NHẬN – G4. Bảng cho H1 tại {output}")
@@ -245,11 +265,14 @@ def main(argv=None):
     parser.add_argument("--output", type=Path)
     parser.add_argument("--estimate", action="store_true")
     parser.add_argument("--confirm-g3", action="store_true")
+    parser.add_argument("--v2", action="store_true", help="Dùng E2 đã lọc và xuất workbook mới có hậu tố _v2")
     args = parser.parse_args(argv)
     root = args.drive_root
+    if args.v2 and args.confirm_g3:
+        parser.error("Workbook v2 dùng tên mới, giữ nguyên workbook hiện có.")
     run(root, args.oracle or root / ORACLE_PATH, args.ocr_cache or root / "cache/ppocr_test.jsonl",
-        args.output or root / (ORIGINAL if args.confirm_g3 else CANDIDATE),
-        estimate=args.estimate, confirm_g3=args.confirm_g3)
+        args.output or root / (CANDIDATE_V2 if args.v2 else ORIGINAL if args.confirm_g3 else CANDIDATE),
+        estimate=args.estimate, confirm_g3=args.confirm_g3, v2=args.v2)
 
 
 if __name__ == "__main__":

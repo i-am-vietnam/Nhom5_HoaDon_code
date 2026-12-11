@@ -11,10 +11,29 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from src.config import FIELDS
-from src.post_test import GT_PATH, OCR_FILES, SPLIT_PATH, main, run_e2, save_gt_crops
+from src.post_test import GT_PATH, GT_V0_PATH, OCR_FILES, SPLIT_PATH, changed_test_fields, main, run_e2, save_gt_crops
 
 
 class E2Tests(unittest.TestCase):
+    def test_gt_diff_uses_locked_text_with_unchanged_boxes(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            v0 = root / GT_V0_PATH
+            v0.parent.mkdir(parents=True)
+            key = "x.jpg"
+            truth = {"image_id": key, "fields": dict.fromkeys(FIELDS, "a"),
+                     "boxes": [{"label": "TOTAL_COST", "bbox": [0, 0, 10, 10], "text": "a"}]}
+            payload = (json.dumps(truth) + "\n").encode()
+            v0.write_bytes(payload)
+            (root / "logs").mkdir()
+            (root / "logs/gt_version.json").write_text(json.dumps({
+                "gt_v0_sha256": {"test": hashlib.sha256(payload).hexdigest()},
+            }), encoding="utf-8")
+            after = {**truth, "fields": {**truth["fields"], "TOTAL_COST": None}}
+            self.assertEqual(changed_test_fields(root, {key: after}), {(key, "TOTAL_COST")})
+            with self.assertRaisesRegex(ValueError, "Hình học"):
+                changed_test_fields(root, {key: {**after, "boxes": []}})
+
     def test_gt_crops_use_locked_margins_and_rgb(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -63,11 +82,21 @@ class E2Tests(unittest.TestCase):
             prediction = {**truth, "error": None, "latency_ms": None}
             yolo = {**prediction, "fields": {**truth["fields"], "TOTAL_COST": "b"}}
             oracle.write_text(json.dumps(prediction) + "\n", encoding="utf-8")
-            with patch("src.post_test.load_test", return_value=({"x.jpg": truth}, {"B": {"x.jpg": yolo}})):
-                run_e2(root, oracle)
+            output = root / "results/e2_test.csv"
+            output.parent.mkdir()
+            previous = b"field,images,cer_gt_crops,cer_yolo_crops\nALL,1,0,0.25\n"
+            output.write_bytes(previous)
+            with (
+                patch("src.post_test.load_test", return_value=({"x.jpg": truth}, {"B": {"x.jpg": yolo}})),
+                patch("src.post_test.changed_test_fields", return_value={("x.jpg", "TOTAL_COST")}),
+            ):
+                run_e2(root, oracle, replace=True)
                 run_e2(root, oracle)
             with (root / "results/e2_test.csv").open(encoding="utf-8-sig", newline="") as source:
                 rows = {row["field"]: row for row in csv.DictReader(source)}
             self.assertEqual(rows["ALL"]["cer_gt_crops"], "0.0")
-            self.assertEqual(rows["ALL"]["cer_yolo_crops"], "0.25")
-            self.assertEqual(rows["TOTAL_COST"]["cer_yolo_crops"], "1.0")
+            self.assertEqual(rows["ALL"]["cer_yolo_crops"], "0.0")
+            self.assertEqual(rows["ALL"]["excluded_fields"], "1")
+            self.assertEqual(rows["ALL"]["field_pairs"], "3")
+            self.assertEqual(rows["TOTAL_COST"]["cer_yolo_crops"], "")
+            self.assertEqual((root / "results/e2_test_unfiltered.csv").read_bytes(), previous)

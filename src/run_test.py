@@ -17,6 +17,7 @@ from .config import DRIVE_ROOT, FIELDS, LABEL2ID
 TAG = "v1.0"
 G5 = "CẦN XÁC NHẬN – G5"
 METHODS = ("A", "B", "C")
+C_EPOCH = 8
 
 
 def tagged_commit(confirmed, *, code=None):
@@ -41,7 +42,7 @@ def tagged_commit(confirmed, *, code=None):
 
 def locked_inputs(root, commit):
     from .donut_v2_val import CHECKPOINT, published_v2
-    from .official_val import B_CONF, B_IMGSZ, B_MARGIN_X, B_MARGIN_Y, approved_predictions
+    from .official_val import B_CONF, B_CONFIG, B_IMGSZ, B_MARGIN_X, B_MARGIN_Y, approved_predictions
 
     def read_json(relative):
         return json.loads((root / relative).read_text(encoding="utf-8"))
@@ -54,11 +55,20 @@ def locked_inputs(root, commit):
         raise RuntimeError(f"{G5}: biên bản gt_v1 chưa trỏ đúng tệp nhãn.")
     approved_predictions(root)
     official = read_json("logs/val_official.json")
+    profile_source = Path(official["A_profile"])
+    if profile_source.name != "rules_from_train.json" or not profile_source.parent.name.startswith("A_round2_val_"):
+        raise RuntimeError(f"{G5}: nguồn luật A phải là bản vòng 2 đã duyệt.")
+    if Path(official["B_cache"]).parent.name != B_CONFIG:
+        raise RuntimeError(f"{G5}: nguồn val của B phải khớp cấu hình {B_CONFIG}.")
     a_profile = (Path(official["run"]) / "rules_from_train.json").relative_to(root)
     accepted_c = published_v2(root)
+    if accepted_c["checkpoint_epoch"] != C_EPOCH:
+        raise RuntimeError(f"{G5}: release {TAG} chỉ dùng Donut v2 epoch {C_EPOCH}.")
     checkpoint = root / CHECKPOINT
     if not (checkpoint / "state.json").is_file() or not list(checkpoint.glob("*.safetensors")):
         raise RuntimeError(f"{G5}: chưa có Donut best đã chọn trên val.")
+    if read_json(CHECKPOINT / "tokenizer_config.json").get("tokenizer_class") != "TokenizersBackend":
+        raise RuntimeError(f"{G5}: cần TokenizersBackend để giữ tokenizer metaspace_never khi nạp.")
     paths = [a_profile, Path("models/yolo/best.pt"), Path(gt_path),
              Path("data/splits/test.txt"), Path("data/splits/val.txt"),
              Path("cache/torch/vietocr-base.yml"), Path("cache/torch/vietocr-vgg-transformer.yml"),
@@ -84,7 +94,7 @@ def locked_inputs(root, commit):
     packages = ("rapidocr", "onnxruntime", "ultralytics-opencv-headless", "vietocr", "torch", "transformers",
                 "opencv-python-headless")
     return {"tag": TAG, "commit": commit, "gt": "gt_v1", "gt_path": gt_path,
-            "a_profile": a_profile.as_posix(), "sha256": checksums,
+            "a_profile": a_profile.as_posix(), "a_rule_round": 2, "sha256": checksums,
             "C": {"checkpoint": CHECKPOINT.as_posix(), "run": accepted_c["checkpoint_run"],
                   "epoch": accepted_c["checkpoint_epoch"], "tokenizer": "metaspace_never"},
             "B": {"conf": B_CONF, "margin_x": B_MARGIN_X, "margin_y": B_MARGIN_Y, "imgsz": B_IMGSZ},

@@ -523,18 +523,18 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 1.2 Kiểm kê D1–D4 | G1 đã duyệt | 08/12/2026 | Ghép 1.155/1.155 ảnh train. Quyết định Q1–Q5 ở mục 13.2. |
 | 1.3 Chia tập | Đã xong | 08/12/2026 | Train/val/test: 924/116/115 ảnh. Cả 31 nhóm trùng nằm trọn trong từng tập. |
 | 1.4 Tiền xử lý | Leader duyệt | 08/12/2026 | Chốt T=5%, m=6% từ lượt `g4_20261208T125634046377Z`. |
-| 1.5 GT jsonl | Leader duyệt, chờ chép | 08/12/2026 | Nhãn `gt_v0` trước kiểm tra H1. G3 đã cho phép chép. Ba danh sách split hiện có khớp đúng thứ tự GT của revision đã duyệt. |
+| 1.5 GT jsonl | Đã xong | 11/12/2026 | Giữ `gt_v0` để đối chiếu với `gt_v1` đã chốt. |
 | 1.6 Xuất bảng kiểm tra nhãn | G4 đã duyệt | 08/12/2026 | Workbook ảnh nhúng đã gửi H1. |
-| 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Chờ người duyệt đề xuất | 10/12/2026 | Đã đọc bảng H1 và đối chiếu đủ 115 ảnh test cho E3. `07_gt_v1.ipynb` xuất bảng, sau đó áp dụng bản đã duyệt và chấm lại A/B/C trên val. |
+| 1.7–1.8 Kiểm tra nhãn, điều kiện ảnh | Đã chốt G3 | 11/12/2026 | `gt_v1` chốt 08:13 với 68 trường sửa. Đủ 115 nhãn điều kiện ảnh cho E3. |
 | 2.1–2.3 Bộ chấm + E0 | Đã xong cục bộ | 08/12/2026 | Bộ chấm trích xuất và khoanh vùng đã qua kiểm thử. Gọi Ultralytics val khi có checkpoint và YAML tương ứng. |
-| 3 Phương pháp A (val) | G8 đã duyệt | 09/12/2026 | Khóa luật vòng 2. Chờ chạy `05_val_official.ipynb` trên Colab CPU. |
+| 3 Phương pháp A (val) | Đã khóa | 11/12/2026 | Luật vòng 2 lấy từ biên bản `logs/val_official.json`. |
 | 4.1–4.2 Dữ liệu và huấn luyện YOLO | Đã xong | 09/12/2026 | `models/yolo/best.pt`. Dừng sớm khoảng 53 epoch, imgsz=960, không OOM. Leader đã xem hình kết quả và ma trận nhầm lẫn. |
 | 4.3–4.5 Suy luận YOLO + VietOCR | G8 đã duyệt | 09/12/2026 | Đã chạy E2 và quét lề từ hộp YOLO lưu đệm. |
-| 4 Phương pháp B (val) | G8 đã duyệt | 09/12/2026 | Khóa imgsz 960, conf 0,40, lề ngang 3 px và dọc 2 px. Chờ notebook chính thức dùng cache. |
-| 5.1–5.4 Chuẩn bị, huấn luyện và chọn checkpoint Donut | Huấn luyện xong | 10/12/2026 | Dừng sớm ở epoch 18. Chọn epoch 12 theo macro F1 val. |
-| 5.5 Dự đoán C chính thức trên val | Chờ G8 lần 2 và G3 cho C | 11/12/2026 | G2 Donut v2 đã duyệt. Chuẩn bị `04_C_v2_val.ipynb` để đối chiếu best với cả val v0 và v1. |
-| 6.1 Khóa v1.0 | Chờ C, gt_v1 và G5 | 09/12/2026 | Chưa gắn tag. Notebook có chế độ ghi biên bản cấu hình sau khi có tag và xác nhận. |
-| 6.2–6.3 Chạy test | Đã chuẩn bị notebook | 09/12/2026 | `06_test.ipynb` có chốt G5. Chưa chạy trên Colab. |
+| 4 Phương pháp B (val) | Đã khóa | 11/12/2026 | `models/yolo/best.pt`, imgsz 960, conf 0,40, lề ngang 3 px và dọc 2 px. |
+| 5.1–5.4 Chuẩn bị, huấn luyện và chọn checkpoint Donut | Huấn luyện xong | 11/12/2026 | Donut v2 dừng sớm epoch 14, chọn epoch 8 trên val v0. C cũ epoch 12 lưu làm bằng chứng. |
+| 5.5 Dự đoán C chính thức trên val | G8 v2 và G3 đã duyệt | 11/12/2026 | Người làm chính công bố C v2 bằng `CONFIRM_G3_C=True`. |
+| 6.1 Khóa v1.0 | Leader đã duyệt | 11/12/2026 | Tag Git `v1.0` cho commit khóa. Biên bản checksum và bản mã nguồn trên Drive ghi ở chế độ `RECORD_LOCK_ONLY=True`. |
+| 6.2–6.3 Chạy test | Chờ quyết định chạy | 11/12/2026 | `06_test.ipynb` mặc định chỉ ghi biên bản khi bật G5. Chưa chạy suy luận test. |
 | 7 Chuẩn hóa, xuất JSON/CSV | 7.1 đã kiểm thử cục bộ | 09/12/2026 | Đã thử tám chuỗi mẫu. Chưa xuất từ dự đoán test. |
 | 8 Phân tích E2/E3/lỗi | Chưa làm | | |
 | 9 Báo cáo, slide | Chưa làm | | |
@@ -609,15 +609,20 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 11/12/2026: Leader duyệt nhánh (i) ở G8 tokenizer và G2 Donut v2 với `metaspace_never`. Chọn epoch theo macro F1 trên val gt_v0 như A/B, hòa thì xét CER. Báo cáo cuối chấm cả v0 và v1. Lượt `train_20261211T011644651847Z` có best hiện tại epoch 8, macro F1 0,5221, CER 0,2236, khoảng 8 phút/epoch theo leader. Giữ checkpoint và lượt val của C cũ epoch 12 làm bằng chứng.
 - 11/12/2026: `04_C_v2_val.ipynb` kiểm tra run, epoch và tokenizer trước suy luận val. Lưu chuỗi sinh, biên bản `logs/C_v2_val_g8.json`, bảng A/B/C/C cũ trên v0 và v1, cùng phân tích lỗi. Mặc định dừng ở G8 và G3. Chỉ thay dự đoán C sau khi bật `CONFIRM_G3_C`, có sao lưu. Bước 6 đã chuẩn bị khóa Donut v2 và lấy đường dẫn gt_test_v1 từ biên bản nhãn. Chưa gắn tag hay chạy test.
 
+- 11/12/2026: Leader duyệt G8-C v2 tại `models/donut_v2/best`, tokenizer `metaspace_never`, lượt `train_20261211T011644651847Z` epoch 8, dừng sớm epoch 14. Val gt_v0 macro F1 0,5221 và CER 0,2236. Val gt_v1 macro F1 0,5408 và CER 0,1836. Có 0 parse_fail, 0 hit_token_limit, 5/116 chuỗi dính từ trên v0 do lỗi đọc theo đối chiếu của leader. Khoảng 8 phút/epoch trên T4. Giữ C cũ làm bằng chứng lỗi tokenizer. Leader duyệt G3 công bố C v2, người làm chính chạy với `CONFIRM_G3_C=True`. Nhãn gt_v1 chốt 08:13 ngày 11/12 với 68 trường sửa qua H1 và đối chiếu ảnh của leader.
+- 11/12/2026: Leader duyệt G5 bước 6.1. Khóa luật A vòng 2, B lề 3 px ngang và 2 px dọc, conf 0,40 với `best.pt`, C Donut v2 epoch 8, nhãn theo đường dẫn `gt_test_v1.jsonl` trong biên bản. Đo từng ảnh, làm nóng 10 ảnh val mỗi phương pháp và đồng bộ CUDA trước/sau khi đo. Chưa chạy `06_test.ipynb`.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|
 | A. PP-OCR + luật | val | 0,4896 | 0,1672 | | | |
 | B. YOLOv8 + VietOCR | val | 0,2951 | 0,2277 | | | |
-| C. Donut | val | 0,2780 | 0,3353 | | | |
+| C. Donut v2 | val | 0,2236 | 0,5221 | | | |
 | A | test | | | | | |
 | B | test | | | | | |
 | C | test | | | | | |
+
+Các dòng val trong bảng dùng gt_v0. Trên gt_v1, macro F1/CER lần lượt là A 0,1716/0,4475, B 0,2363/0,2504 và C v2 0,5408/0,1836. EM và Receipt Acc để trống vì tệp `val_so_sanh_ABC_v0_v1.csv` không có trong repo.
 
 ---
 

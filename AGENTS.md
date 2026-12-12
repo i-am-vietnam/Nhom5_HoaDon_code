@@ -536,7 +536,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 6.1 Khóa v1.0 | Leader đã duyệt | 11/12/2026 | Tag Git `v1.0` cho commit khóa. Biên bản checksum và bản mã nguồn trên Drive ghi ở chế độ `RECORD_LOCK_ONLY=True`. |
 | 6.2–6.3 Chạy test | Đã xong | 11/12/2026 | Test `v1.0` chạy đúng một lượt (13:05–13:18, gt_v1, 115 ảnh, 0 lỗi mỗi phương pháp). |
 | 7 Chuẩn hóa, xuất JSON/CSV | Đã xong | 11/12/2026 | Đã xuất từ 345 dự đoán đã lưu, có bảng tỷ lệ chuẩn hóa và chỉ số nghiệp vụ riêng. |
-| 8 Phân tích E2/E3/lỗi | G4 chờ hậu kiểm | 12/12/2026 | H1 đã duyệt 500/500 dòng v2. Bảng hậu kiểm có 34 dòng. Chờ mã hậu kiểm trước khi công bố tần suất cuối. |
+| 8 Phân tích E2/E3/lỗi | Hoàn tất | 12/12/2026 | H1 đã duyệt 500/500 dòng v2. Đã hậu kiểm 34/34 dòng và chốt tần suất lỗi cuối tại `results/tan_suat_loi.csv`. |
 | 9 Báo cáo, slide | Chưa làm | | |
 
 ### 13.2. Quyết định và phát hiện quan trọng (ghi nối tiếp)
@@ -623,6 +623,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 11/12/2026: RapidOCR toàn ảnh test dùng PP-OCRv5 Latin mobile, ONNX Runtime CPU, phiên bản gói và SHA-256 hai trọng số khớp biên bản v1.0. Đã ghi cache dòng `cache/ppocr_test.jsonl` cho 115 ảnh, 0 lỗi. Lượt này chỉ nhằm chẩn đoán, không chạy luật gán A, không cập nhật dự đoán hay độ trễ chính thức. `sheets/phan_tich_loi_tu_dong_v2.xlsx` giữ đủ 923 lỗi và có 500 dòng cần duyệt theo thứ tự C 179, B 131, A 190. Các workbook trước được giữ nguyên. `12_e2_va_loi_v2.ipynb` tái lập trên Colab CPU và dừng G4.
 - 12/12/2026: H1 đã điền 500/500 dòng trong workbook v2. Hậu kiểm có 34 dòng duy nhất (A 9, B 12, C 13). Có 18 vi phạm mã (A 4 và B 6 ca DONUT_SINH_SAI, C 8 ca CAT_MAT_CHU), 19 ca nghi nhãn sai có mã khác KHAC và một ca kiểu dấu cần xem. Một dòng có thể có nhiều lý do. Mẫu kiểm gốc 73/107 khớp máy, Cohen’s kappa 0,5121. Giữ nguyên số này khi tổng hợp mã hậu kiểm.
 - 12/12/2026: Thống nhất kiểu đặt dấu thanh oa, oe, uy cuối âm tiết để tính chỉ số phụ. Có 1/923 lỗi chỉ khác kiểu dấu (C, ADDRESS). CER/EM/macro F1 sau quy đổi là A 0,4620/0,1678/0,1679, B 0,2383/0,2345/0,2356, C 0,2107/0,5310/0,5506. Giữ chỉ số chính và dự đoán v1.0. Đã xuất `results/kieu_dau.csv`, bổ sung báo cáo và tạo `sheets/phan_tich_loi_hau_kiem.xlsx`. Dừng G4, sau khi duyệt bật `TONG_HOP` trong `13_hau_kiem_loi.ipynb` trên CPU để ghi tần suất cuối theo mã mới.
+- 12/12/2026: Hoàn tất GĐ8 sau khi hậu kiểm đủ 34/34 dòng. Chốt `results/tan_suat_loi.csv` theo mã hậu kiểm. Độ đồng ý vẫn tính trên mẫu kiểm gốc, với 73/107 mã khớp và Cohen’s kappa 0,5121.
 
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |

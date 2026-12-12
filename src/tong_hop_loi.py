@@ -114,10 +114,14 @@ def sample_agreement(rows):
     return len(sampled), total, matches, agreement, kappa
 
 
+def final_code(row):
+    return row.get("loai_loi_moi") or row["loai_loi"] or row["loai_loi_goi_y"]
+
+
 def frequencies(rows):
-    human = Counter((row["phuong_phap"], row["truong"], row["loai_loi"]) for row in rows if row["loai_loi"])
-    counts = Counter((row["phuong_phap"], row["truong"], row["loai_loi"] or row["loai_loi_goi_y"])
-                     for row in rows)
+    human = Counter((row["phuong_phap"], row["truong"], final_code(row))
+                    for row in rows if row["loai_loi"] or row.get("loai_loi_moi"))
+    counts = Counter((row["phuong_phap"], row["truong"], final_code(row)) for row in rows)
     return [
         {"phuong_phap": method, "truong": field, "loai_loi": code, "so_luong": counts[method, field, code],
          "so_nguoi_duyet": human[method, field, code],
@@ -139,7 +143,7 @@ def example_rows(rows):
     return (chosen + remaining)[:6]
 
 
-def make_report(rows):
+def make_report(rows, audit_total=None):
     def agreement_row(label, subset):
         sampled, paired, matched, agreement, kappa = sample_agreement(subset)
         needs_review = [row for row in subset if row["do_tin_cay"] == "THAP" or row["kiem_mau"] == "X"]
@@ -156,11 +160,20 @@ def make_report(rows):
             escape(row["image_id"]), row["phuong_phap"], row["truong"],
             escape(row["gt"]) if row["gt"] is not None else None,
             escape(row["du_doan"]) if row["du_doan"] is not None else None,
-            row["loai_loi_goi_y"], row["loai_loi"] or row["loai_loi_goi_y"],
-            "H1" if row["loai_loi"] else "Tự động", escape(row["ghi_chu"] or row["ly_do"] or ""),
+            row["loai_loi_goi_y"], final_code(row),
+            "Hậu kiểm" if row.get("loai_loi_moi") else "H1" if row["loai_loi"] else "Tự động",
+            escape(row.get("ghi_chu_hau_kiem") or row["ghi_chu"] or row["ly_do"] or ""),
         )
         for row in example_rows(rows)
     ]
+    audit = ()
+    if audit_total is not None:
+        completed = sum(bool(row.get("loai_loi_moi")) for row in rows)
+        changed = sum(bool(row.get("loai_loi_moi")) and row["loai_loi_moi"] != row["loai_loi"] for row in rows)
+        audit = ("## Hậu kiểm",
+                 f"Đã điền {completed}/{audit_total} mã hậu kiểm, trong đó {changed} mã thay đổi. "
+                 "Tần suất ưu tiên mã hậu kiểm đã điền. Các dòng còn lại dùng mã H1 hoặc mã máy theo thứ tự. "
+                 "Độ đồng ý và Cohen’s kappa giữ theo mã H1 trên mẫu kiểm gốc.")
     report = "\n\n".join((
         "# Tổng hợp lỗi trên test v1.0",
         table(("Phương pháp", "Số lỗi", "H1 đã duyệt", "Cần duyệt", "Còn thiếu mã",
@@ -168,6 +181,7 @@ def make_report(rows):
         ("Tỷ lệ khớp và Cohen’s kappa chỉ tính trên mẫu CAO đã có mã H1. "
          "Dấu — thể hiện chỉ số không xác định. "
          "Các dòng chưa có mã H1 dùng gợi ý tự động trong bảng [tần suất](tan_suat_loi.csv)."),
+        *audit,
         "## Ví dụ",
         table(("ID ảnh", "Phương pháp", "Trường", "GT", "Dự đoán",
                "Mã gợi ý", "Mã tổng hợp", "Nguồn", "Ghi chú"), examples)
@@ -180,11 +194,25 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--drive-root", type=Path, default=Path(DRIVE_ROOT))
     parser.add_argument("--sheet", type=Path, help="Workbook đã duyệt, mặc định sheets/phan_tich_loi.xlsx trên Drive.")
+    parser.add_argument("--hau-kiem", type=Path, help="Workbook can_sua với cột loai_loi_moi đã điền.")
     parser.add_argument("--confirm-g3", action="store_true", help="Cho phép sao lưu và cập nhật kết quả có nội dung khác.")
     args = parser.parse_args(argv)
     root = args.drive_root
     rows = merge_review(args.sheet or root / "sheets/phan_tich_loi.xlsx")
-    (_, total, human, needs_review, pending, sampled, paired, matches, rate, kappa), report = make_report(rows)
+    audit_total = None
+    if args.hau_kiem:
+        from .review_audit import constraint_reason, read_corrections
+
+        corrections, audit_total = read_corrections(args.hau_kiem, rows)
+        for row in rows:
+            key = tuple(row[name] for name in KEY_COLUMNS)
+            if key in corrections:
+                row["loai_loi_moi"], row["ghi_chu_hau_kiem"] = corrections[key]
+        invalid = [tuple(row[name] for name in KEY_COLUMNS) for row in rows
+                   if constraint_reason(row, final_code(row))]
+        if invalid:
+            raise ValueError(f"Còn {len(invalid)} mã cuối vi phạm ràng buộc. Ví dụ {invalid[0]!r}.")
+    (_, total, human, needs_review, pending, sampled, paired, matches, rate, kappa), report = make_report(rows, audit_total)
     results = root / "results"
     save_outputs(root, {
         results / "tan_suat_loi.csv": csv_content(frequencies(rows)),
@@ -195,6 +223,8 @@ def main(argv=None):
     print(f"Danh sách cần duyệt | Còn thiếu mã H1 = {pending}/{needs_review}")
     print(f"Mẫu CAO | Đã duyệt = {paired}/{sampled} | Khớp = {matches}/{paired} "
           f"| Tỷ lệ = {rate} | Cohen’s kappa = {kappa}")
+    if audit_total is not None:
+        print(f"Hậu kiểm | Có mã mới {len(corrections)}/{audit_total}")
     print(f"{results / 'tan_suat_loi.csv'} | {results / 'tong_hop_loi.md'}")
 
 

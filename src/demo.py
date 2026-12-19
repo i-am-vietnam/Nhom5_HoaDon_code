@@ -2,6 +2,8 @@
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
+from importlib.metadata import version
 import json
 from pathlib import Path
 import re
@@ -18,9 +20,10 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     __package__ = "src"
 
-from . import normalize_business, preprocess
+from . import evaluate, normalize_business, preprocess
 from .config import DRIVE_ROOT, FIELDS, LABEL2ID
 
+METHODS = ("A", "B", "C")
 COLORS = dict(zip(FIELDS, ("#0065c7", "#047857", "#883dcc", "#c3420b"), strict=True))
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 COLUMNS = ("seller", "address", "date", "time", "total_cost_vnd")
@@ -50,37 +53,117 @@ def repeat_suspect(sequence):
     return False
 
 
-def load_models(root):
+def load_lock(root):
+    lock = json.loads((root / "logs/test_v1.0_started.json").read_text(encoding="utf-8"))
+    if lock["tag"] != "v1.0" or lock["gt_path"] != "data/gt/gt_test_v1.jsonl":
+        raise ValueError("Cần biên bản v1.0 với nhãn gt_v1.")
+    return lock
+
+
+def checked(root, lock, name):
+    path = root / name
+    if Path(name).is_absolute() or ".." in Path(name).parts:
+        raise ValueError(f"Đường dẫn không hợp lệ: {name}")
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != lock["sha256"][name]:
+            raise ValueError(f"SHA-256 khác v1.0: {name}")
+    return path
+
+
+def load_a(root, lock):
+    from .method_a_ppocr import make_engine, recognize
+    from .rules_a import assign_fields
+
+    if lock["a_rule_round"] != 2 or lock["devices"]["A"] != "CPU (ONNX Runtime)":
+        raise ValueError("Cần luật A vòng 2 và ONNX Runtime CPU.")
+    for package in ("rapidocr", "onnxruntime"):
+        if version(package) != lock["versions"][package]:
+            raise ValueError(f"Cần {package}=={lock['versions'][package]}")
+    profile = json.loads(checked(root, lock, lock["a_profile"]).read_text(encoding="utf-8"))
+    for name in ("ch_PP-OCRv5_det_mobile.onnx", "latin_PP-OCRv5_rec_mobile.onnx"):
+        checked(root, lock, "cache/rapidocr/" + name)
+    engine = make_engine(root / "cache/rapidocr")
+
+    def predict_a(path):
+        image_size, lines = recognize(engine, path)
+        return assign_fields(lines, image_size, profile=profile)
+
+    return predict_a
+
+
+def load_b(root, lock):
     import torch
     from ultralytics import YOLO
-    from .donut_train import predict_fields
-    from .donut_v2_val import CHECKPOINT, check_best
     from .method_b_yolo_vietocr import infer, make_reader
-    from .method_c_donut import load_checkpoint
     from .official_val import B_CONF, B_IMGSZ, B_MARGIN_X, B_MARGIN_Y
 
-    check_best(root, 8)  # Kiểm tra cả hai thành phần Metaspace của tokenizer v2.
-    model, processor, size, length = load_checkpoint(root / CHECKPOINT)
-    model.eval().to("cuda")
-    detector = YOLO(str(root / "models/yolo/best.pt"))
+    if lock["B"] != dict(conf=B_CONF, margin_x=B_MARGIN_X, margin_y=B_MARGIN_Y, imgsz=B_IMGSZ):
+        raise ValueError("Tham số B khác v1.0.")
+    for name in lock["sha256"]:
+        if name.startswith("cache/torch/"):
+            checked(root, lock, name)
+    detector = YOLO(str(checked(root, lock, "models/yolo/best.pt")))
     if detector.names != {i: label for label, i in LABEL2ID.items()}:
         raise ValueError("Thứ tự lớp YOLO khác v1.0")
     reader = make_reader(root / "cache/torch")
 
     @torch.inference_mode()
+    def predict_b(path):
+        return infer(path, detector, reader, B_CONF, B_MARGIN_X, B_IMGSZ, vertical_margin=B_MARGIN_Y)
+
+    return predict_b
+
+
+def load_c(root, lock):
+    import torch
+    from .donut_train import predict_fields
+    from .donut_v2_val import CHECKPOINT, check_best
+    from .method_c_donut import load_checkpoint
+
+    check_best(root, 8)  # Kiểm tra cả hai thành phần Metaspace của tokenizer v2.
+    for name in lock["sha256"]:
+        if name.startswith("models/donut_v2/best/"):
+            checked(root, lock, name)
+    model, processor, size, length = load_checkpoint(root / CHECKPOINT)
+    model.eval().to("cuda")
+
+    def predict_c(path, generation):
+        return predict_fields(torch, model, processor, path.parent, path.name, size, length,
+                              observe=generation.update)
+
+    return predict_c
+
+
+def load_models(root):
+    lock = load_lock(root)
+    models, errors = {}, {}
+    for method, loader in (("A", load_a), ("B", load_b), ("C", load_c)):
+        try:
+            models[method] = loader(root, lock)
+        except Exception as exc:
+            # Giữ kết quả các phương pháp khác, không thay mô hình khi thiếu trọng số.
+            traceback.print_exc()
+            errors[method] = f"Không nạp được {method}: {type(exc).__name__}: {exc}"
+    if not models:
+        raise RuntimeError("\n".join(errors.values()))
+
     def predict(method, path, generation):
-        torch.cuda.synchronize()
+        if method in errors:
+            return dict.fromkeys(FIELDS), [], errors[method], None
+        if method != "A":
+            import torch
+            torch.cuda.synchronize()
         start = perf_counter()
+        error = None
         if method == "C":
-            fields, parsed = predict_fields(torch, model, processor, path.parent, path.name, size, length,
-                                            observe=generation.update)
+            fields, parsed = models[method](path, generation)
             boxes = []
-            error = None if parsed else "parse_fail"
+            if not parsed:
+                fields, error = dict.fromkeys(FIELDS), "parse_fail"
         else:
-            fields, boxes = infer(path, detector, reader, B_CONF, B_MARGIN_X, B_IMGSZ,
-                                  vertical_margin=B_MARGIN_Y)
-            error = None
-        torch.cuda.synchronize()
+            fields, boxes = models[method](path)
+        if method != "A":
+            torch.cuda.synchronize()
         return fields, boxes, error, round((perf_counter() - start) * 1000, 2)
 
     return predict
@@ -99,17 +182,65 @@ def prepare(path, folder, policy):
     return target
 
 
+def result(record, truth=None, sequence=None):
+    # R1: chấm trực tiếp bản ghi thô, kể cả khi giá trị chuẩn hóa trùng nhau.
+    key = record["image_id"]
+    if truth is not None:
+        details = evaluate.evaluate({key: truth}, {key: record})["detail"]
+    row = normalize_business.normalize(record)
+    row.update({k: record[k] for k in ("method", "boxes", "latency_ms", "error")})
+    if truth is not None:
+        row["ground_truth"] = truth["fields"]
+        row["scores"] = {d["field"]: {"cer": d["cer"], "match": d["match"]} for d in details}
+    if row["error"]:
+        row["flags"].append("parse_fail" if row["error"] == "parse_fail" else "error")
+    if row["method"] == "C":
+        # Lượt v1.0 chỉ lưu bốn trường, không lưu chuỗi trước khi tách thẻ.
+        parts = [sequence] if sequence is not None else row["raw"].values()
+        if any(repeat_suspect(text or "") for text in parts):
+            row["flags"].append("repeat_suspect")
+    return row
+
+
+def load_labeled(root):
+    lock = load_lock(root)
+    ids = checked(root, lock, "data/splits/test.txt").read_text(encoding="utf-8-sig").split()
+    gt = evaluate.load_jsonl(checked(root, lock, lock["gt_path"]))
+    if list(gt) != ids or any(Path(key).name != key for key in ids):
+        raise ValueError("Danh sách ảnh test không khớp nhãn v1.0.")
+    predictions = {}
+    for method in METHODS:
+        pred = evaluate.load_jsonl(root / f"preds/{method}_test.jsonl")
+        evaluate.validate_method(pred, method)
+        evaluate.paired_images(gt, pred)
+        predictions[method] = pred
+    return gt, predictions
+
+
+def labeled(root, key, dataset):
+    gt, predictions = dataset
+    if key not in gt:
+        raise ValueError(f"Ảnh ngoài danh sách test: {key}")
+    photo = read_photo(root / "data/images_pre" / key)
+    rows = {m: result(predictions[m][key], gt[key]) for m in METHODS}
+    return render(photo, rows), rows
+
+
+def read_photo(source):
+    return Image.fromarray(cv2.cvtColor(preprocess.read_image(source), cv2.COLOR_BGR2RGB))
+
+
 def process(path, predict, policy):
     rows = {}
     with TemporaryDirectory() as tmp:
         try:
             source = prepare(path, Path(tmp), policy)
-            photo = Image.fromarray(cv2.cvtColor(preprocess.read_image(source), cv2.COLOR_BGR2RGB))
+            photo = read_photo(source)
         except Exception as exc:
             traceback.print_exc()
             photo = None
             failure = f"preprocess: {exc}"
-        for method in ("C", "B"):
+        for method in METHODS:
             generation = {}
             if photo is None:
                 fields, boxes, error, ms = dict.fromkeys(FIELDS), [], failure, None
@@ -119,13 +250,8 @@ def process(path, predict, policy):
                 except Exception as exc:
                     traceback.print_exc()
                     fields, boxes, error, ms = dict.fromkeys(FIELDS), [], str(exc) or type(exc).__name__, None
-            row = normalize_business.normalize({"image_id": path.name, "fields": fields})
-            row.update(method=method, boxes=boxes, latency_ms=ms, error=error)
-            if error:
-                row["flags"].append("parse_fail" if error == "parse_fail" else "error")
-            if method == "C" and repeat_suspect(generation.get("raw_sequence", "")):
-                row["flags"].append("repeat_suspect")
-            rows[method] = row
+            record = dict(image_id=path.name, method=method, fields=fields, boxes=boxes, latency_ms=ms, error=error)
+            rows[method] = result(record, sequence=generation.get("raw_sequence"))
     return render(photo, rows), rows
 
 
@@ -176,49 +302,85 @@ def render(photo, rows):
         pen.rectangle((x, y, x + width, y + 23), fill=color)
         pen.text((x + 6, y + 1), label, font=small, fill="white")
 
-    # Đo theo phông chữ để cả chuỗi lặp dài vẫn nằm trong bảng.
+    truth = rows["A"].get("ground_truth")
+    labels = ["A   PP-OCR", "B   YOLO + VietOCR", "C   Donut v2"]
+    columns = [rows[m]["raw"] for m in METHODS]
+    if truth is not None:
+        labels.insert(0, "Nhãn chuẩn")
+        columns.insert(0, truth)
+    width = 360 if truth is not None else 420
+    right = 720 + width * len(labels)
     table = []
-    for field, color in [*COLORS.items(), ("Cảnh báo", ink)]:
-        values = [row["raw"][field] if field in COLORS else ", ".join(row["flags"]) or "—"
-                  for row in rows.values()]
-        cells = [wrap(v, body, 378) for v in values]
-        table.append((field, color, cells, 58 + 34 * max(s.count("\n") + 1 for s in cells)))
-    height = max(photo.height + 48, 130 + sum(t[3] for t in table))
-    canvas = Image.new("RGB", (1560, height), "#edf2f7")
+    for field in FIELDS:
+        cells = [wrap(column[field], body, width - 34) for column in columns]
+        lines = max(value.count("\n") + 1 for value in cells)
+        table.append((field, cells, 65 + 36 * lines + (32 if truth is not None else 0)))
+    height = max(photo.height + 48, 340 + sum(h for _, _, h in table))
+    canvas = Image.new("RGB", (right + 24, height), "#edf2f7")
     canvas.paste(photo, ((720 - photo.width) // 2, 24))
     pen = ImageDraw.Draw(canvas)
-    pen.rounded_rectangle((720, 24, 1536, 102), radius=14, fill=ink)
-    for x, name in zip((738, 1146), ("C   Donut v2", "B   YOLO + VietOCR")):
-        pen.text((x, 46), name, font=title, fill="white")
+    pen.rounded_rectangle((720, 24, right, 102), radius=14, fill=ink)
+    for i, label in enumerate(labels):
+        pen.text((736 + i * width, 46), label, font=title, fill="white")
     y = 110
-    for field, color, cells, h in table:
-        pen.rectangle((720, y, 1536, y + h - 6), fill="white")
-        pen.rectangle((720, y, 726, y + h - 6), fill=color)
-        pen.text((738, y + 10), field, font=small, fill=color)
-        pen.line((1128, y + 34, 1128, y + h - 14), fill="#c6d1dc")
-        for x, value in zip((738, 1146), cells):
-            pen.multiline_text((x, y + 38), value, font=body, fill=ink, spacing=5)
+    for field, cells, h in table:
+        pen.text((732, y + 3), field, font=small, fill=COLORS[field])
+        for i, value in enumerate(cells):
+            x = 720 + i * width
+            bg = "white"
+            if truth is not None and i:
+                score = rows[METHODS[i - 1]]["scores"][field]
+                bg = "#d6f5df" if score["match"] else "#ffe0df"
+                status = "Khớp" if score["match"] else "Sai"
+                cer = "—" if score["cer"] is None else f"{score['cer']:.4f}"
+            pen.rectangle((x, y + 30, x + width - 4, y + h - 7), fill=bg)
+            pen.multiline_text((x + 14, y + 40), value, font=body, fill=ink, spacing=5)
+            if truth is not None and i:
+                pen.text((x + 14, y + h - 37), f"{status}   ·   CER {cer}", font=small, fill=ink)
         y += h
+    pen.text((732, y + 6), "Sau chuẩn hóa", font=title, fill=ink)
+    for method, row in rows.items():
+        y += 50
+        day, hour = row["date"] or "—", row["time"] or "—"
+        money = "—" if row["total_cost_vnd"] is None else f"{row['total_cost_vnd']:,}".replace(",", ".")
+        ms = "—" if row["latency_ms"] is None else f"{row['latency_ms']:.1f}"
+        line = f"{method}     {day}    {hour}     ·     {money} VND     ·     {ms} ms"
+        pen.text((732, y), line, font=body, fill=ink)
+        pen.text((1390, y + 5), ", ".join(row["flags"]), font=small, fill="#a43413")
     return canvas
 
 
-def run(root, paths):
-    policy = load_policy(root)
-    predict = load_models(root)
+def run(root, paths, mode="new"):
+    if mode == "labeled":
+        dataset = load_labeled(root)
+        invalid = [key for key in paths if key not in dataset[0]]
+        if invalid:
+            raise ValueError(f"Ảnh ngoài danh sách test: {invalid}")
+    else:
+        policy = load_policy(root)
+        predict = load_models(root)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     out = root / "demo/output" / stamp
     out.mkdir(parents=True, exist_ok=False)
-    records = {"C": [], "B": []}
+    records = {m: [] for m in METHODS}
     table = []
     failures = 0
     for index, path in enumerate(paths, 1):
-        panel, rows = process(path, predict, policy)
+        if mode == "labeled":
+            panel, rows = labeled(root, path, dataset)
+            path = Path(path)
+        else:
+            panel, rows = process(path, predict, policy)
         with (out / f"{index:04d}_{path.stem[:80]}.png").open("xb") as stream:
             panel.save(stream, format="PNG")
         for method, row in rows.items():
             records[method].append(row)
-            table.append({"ảnh": path.name, "phương pháp": method, **{k: row[k] for k in COLUMNS},
+            table.append({"ảnh": path.name, "phuong_phap": method, **{k: row[k] for k in COLUMNS},
                           "flags": ", ".join(row["flags"]), "thời gian ms": row["latency_ms"]})
+            if mode == "labeled":
+                for field, score in row["scores"].items():
+                    table[-1][f"CER_{field}"] = score["cer"]
+                    table[-1][f"match_{field}"] = score["match"]
             failures += bool(row["error"])
             print(path.name, method, row["flags"], row["error"] or "", flush=True)
     for method, data in records.items():
@@ -226,7 +388,7 @@ def run(root, paths):
             json.dump(data, stream, ensure_ascii=False, indent=2)
     with (out / "demo.csv").open("xb") as stream:
         stream.write(normalize_business.csv_content(table))
-    report = f"BAO CAO 9.2 | {len(paths)} ảnh | {len(table)} lượt | {failures} lỗi | {out}"
+    report = f"BAO CAO 9.2 | {mode} | {len(paths)} ảnh | {len(table)} lượt | {failures} lỗi | {out}"
     logs = root / "logs"
     logs.mkdir(parents=True, exist_ok=True)
     with (logs / f"demo_{stamp}.txt").open("x", encoding="utf-8") as stream:
@@ -238,11 +400,19 @@ def run(root, paths):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=("new", "labeled"), default="new")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--images", nargs="+", help="Các image_id test đã có dự đoán v1.0")
     group.add_argument("--input", type=Path, help="Thư mục ảnh mới, mặc định DRIVE/demo/input")
     group.add_argument("--sample", action="store_true", help="Chạy hai ảnh val_images không nhãn")
     args = parser.parse_args()
     root = Path(DRIVE_ROOT)
+    if args.mode == "labeled":
+        if not args.images:
+            parser.error("Chế độ labeled cần --images và danh sách image_id test.")
+        return run(root, args.images, args.mode)
+    if args.images:
+        parser.error("--images chỉ dùng với --mode labeled.")
     if args.sample:
         folder = root / "data/raw/val_images/val_images"
         paths = [folder / name for name in SAMPLES]

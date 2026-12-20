@@ -382,6 +382,12 @@ Ký hiệu người làm: **[C]** = người làm chính (code), **[H1]**, **[H2
 - 9.3 Cả nhóm đọc chéo, đối chiếu mọi số liệu trong báo cáo với file `results/*.csv`.
 - 9.4 Nộp **trước 31/12**.
 
+### Giai đoạn 10 — Báo cáo buổi 2 (khoảng 26/12)
+- 10.1 [C] Giữ nguyên thẻ và đầu ra v1.0. Chỉ thử suy luận Donut trên 116 ảnh val gt_v1 với ảnh đầy đủ hoặc cắt theo YOLO, 1/3/5 chùm, chặn lặp 0/4 và phạt lặp 1,0/1,2. Nếu ước tính vượt 60 phút, dừng sau 12 cấu hình phạt 1,0. Xếp theo macro F1 giảm, CER tăng rồi độ trễ trung bình tăng. Chờ duyệt.
+- 10.1 [C] Chỉ sau câu “khóa v1.1” mới ghi biên bản, tạo thẻ v1.1 và chạy C11 một lần trên 115 ảnh test để so với C đã lưu. Tách riêng mọi đầu ra.
+- 10.1 [C] E4 dùng chung ảnh tiền xử lý cho A/B/C và C11 sau khóa. Chấm ngày, tiền sau chuẩn hóa, CER và khớp mềm tên/địa chỉ, loại từng trường không đọc được. Không dùng E4 để chọn cấu hình.
+- 10.1 [C, H1] Chạy E0, minh họa 5 cặp từ dự đoán đã lưu, kiểm chéo 30 cặp bằng bảng tính riêng.
+
 ---
 
 ## 8. ĐỊNH NGHĨA CHỈ SỐ (BỘ CHẤM PHẢI LÀM ĐÚNG NHƯ SAU)
@@ -624,6 +630,10 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 12/12/2026: H1 đã điền 500/500 dòng trong workbook v2. Hậu kiểm có 34 dòng duy nhất (A 9, B 12, C 13). Có 18 vi phạm mã (A 4 và B 6 ca DONUT_SINH_SAI, C 8 ca CAT_MAT_CHU), 19 ca nghi nhãn sai có mã khác KHAC và một ca kiểu dấu cần xem. Một dòng có thể có nhiều lý do. Mẫu kiểm gốc 73/107 khớp máy, Cohen’s kappa 0,5121. Giữ nguyên số này khi tổng hợp mã hậu kiểm.
 - 12/12/2026: Thống nhất kiểu đặt dấu thanh oa, oe, uy cuối âm tiết để tính chỉ số phụ. Có 1/923 lỗi chỉ khác kiểu dấu (C, ADDRESS). CER/EM/macro F1 sau quy đổi là A 0,4620/0,1678/0,1679, B 0,2383/0,2345/0,2356, C 0,2107/0,5310/0,5506. Giữ chỉ số chính và dự đoán v1.0. Đã xuất `results/kieu_dau.csv`, bổ sung báo cáo và tạo `sheets/phan_tich_loi_hau_kiem.xlsx`. Dừng G4, sau khi duyệt bật `TONG_HOP` trong `13_hau_kiem_loi.ipynb` trên CPU để ghi tần suất cuối theo mã mới.
 - 12/12/2026: Hoàn tất GĐ8 sau khi hậu kiểm đủ 34/34 dòng. Chốt `results/tan_suat_loi.csv` theo mã hậu kiểm. Độ đồng ý vẫn tính trên mẫu kiểm gốc, với 73/107 mã khớp và Cohen’s kappa 0,5121.
+
+- 20/12/2026: Báo cáo buổi 1. Thầy hỏi: (1) bộ chấm kiểm chứng đúng/sai ký tự thế nào; (2) vì sao macro F1 Donut 0,548 còn thấp; (3) gán mã vùng / form mẫu để đọc đúng trường trên hóa đơn mới; (4) chỉ rõ đã tinh chỉnh gì ở C. Nhóm làm Giai đoạn 10 cho buổi 2, không đổi kiến trúc Hình 1.
+- 20/12/2026: 10.1 đã chạy E0 đạt 12/12. Đọc lại 345 dự đoán v1.0, khớp macro F1 và CER mục 13.3. Đã tạo 5 ví dụ và bảng kiểm chéo trên máy trong data/report10 (10 cặp mỗi phương pháp, seed 42). Lỗi một ký tự tiền là dấu phân cách. Chờ G4 gửi bảng cho nhóm.
+- 20/12/2026: E4 bản ZIP cục bộ có 30 dòng, các cột file_name, receipt_id, condition, seller, address, timestamp (ngày Excel), total_cost (số nguyên), status. Có 26 ok, 2 unreadable_seller và 2 unreadable_address. Tiền xử lý cục bộ theo chính sách 90°, T=5%, m=6% cho 7 ảnh nắn, 4 ảnh xoay. Chưa có điểm E4 hoặc lưới val T4. Chưa khóa v1.1, chưa chạy test mới.
 
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |

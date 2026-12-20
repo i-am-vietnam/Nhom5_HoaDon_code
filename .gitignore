@@ -23,3 +23,9 @@ exports/
 __pycache__/
 .ipynb_checkpoints/
 .vscode/
+
+# Tai lieu Claude soan (slide, prompt) - khong commit
+Claude outputs/
+*.xlsx
+*.jsonl
+sheets/

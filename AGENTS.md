@@ -387,6 +387,7 @@ Ký hiệu người làm: **[C]** = người làm chính (code), **[H1]**, **[H2
 - 10.1 [C] Chỉ sau câu “khóa v1.1” mới ghi biên bản, tạo thẻ v1.1 và chạy C11 một lần trên 115 ảnh test để so với C đã lưu. Tách riêng mọi đầu ra.
 - 10.1 [C] E4 dùng chung ảnh tiền xử lý cho A/B/C và C11 sau khóa. Chấm ngày, tiền sau chuẩn hóa, CER và khớp mềm tên/địa chỉ, loại từng trường không đọc được. Không dùng E4 để chọn cấu hình.
 - 10.1 [C, H1] Chạy E0, minh họa 5 cặp từ dự đoán đã lưu, kiểm chéo 30 cặp bằng bảng tính riêng.
+- 10.2 [C] Lập bảng E4 từ dự đoán cũ. Chuẩn bị 722 ảnh mới, lọc trùng nội bộ bằng A và dHash, sau đó đối chiếu một chiều với 1.155 ảnh MC-OCR chỉ để loại trùng. Không suy luận hay chấm lại test. Xuất gợi ý A/B/C v1.0 và bảng gán nhãn theo cụm cửa hàng. Dừng G4, chưa chia tập.
 
 ---
 
@@ -544,6 +545,8 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 7 Chuẩn hóa, xuất JSON/CSV | Đã xong | 11/12/2026 | Đã xuất từ 345 dự đoán đã lưu, có bảng tỷ lệ chuẩn hóa và chỉ số nghiệp vụ riêng. |
 | 8 Phân tích E2/E3/lỗi | Hoàn tất | 12/12/2026 | H1 đã duyệt 500/500 dòng v2. Đã hậu kiểm 34/34 dòng và chốt tần suất lỗi cuối tại `results/tan_suat_loi.csv`. |
 | 9 Báo cáo, slide | Chưa làm | | |
+| 10.1 Donut v1.1 | Kết quả âm (negative result), không khóa | 21/12/2026 | 24 cấu hình val, tốt nhất trùng v1.0. Hủy Phần 2, không tạo thẻ hoặc chạy test mới. |
+| 10.2 Chuẩn bị gán nhãn | Chờ Colab | 21/12/2026 | Đã lập bảng E4 và thử tiền xử lý trên máy. Chạy `16_gan_nhan_moi.ipynb` để lọc đầy đủ và xuất phiếu. |
 
 ### 13.2. Quyết định và phát hiện quan trọng (ghi nối tiếp)
 - 06/12/2026: Giảng viên chốt kiến trúc Hình 1 (mục 2). Chấm trước chuẩn hóa nghiệp vụ.
@@ -634,6 +637,10 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 20/12/2026: Báo cáo buổi 1. Thầy hỏi: (1) bộ chấm kiểm chứng đúng/sai ký tự thế nào; (2) vì sao macro F1 Donut 0,548 còn thấp; (3) gán mã vùng / form mẫu để đọc đúng trường trên hóa đơn mới; (4) chỉ rõ đã tinh chỉnh gì ở C. Nhóm làm Giai đoạn 10 cho buổi 2, không đổi kiến trúc Hình 1.
 - 20/12/2026: 10.1 đã chạy E0 đạt 12/12. Đọc lại 345 dự đoán v1.0, khớp macro F1 và CER mục 13.3. Đã tạo 5 ví dụ và bảng kiểm chéo trên máy trong data/report10 (10 cặp mỗi phương pháp, seed 42). Lỗi một ký tự tiền là dấu phân cách. Chờ G4 gửi bảng cho nhóm.
 - 20/12/2026: E4 bản ZIP cục bộ có 30 dòng, các cột file_name, receipt_id, condition, seller, address, timestamp (ngày Excel), total_cost (số nguyên), status. Có 26 ok, 2 unreadable_seller và 2 unreadable_address. Tiền xử lý cục bộ theo chính sách 90°, T=5%, m=6% cho 7 ảnh nắn, 4 ảnh xoay. Chưa có điểm E4 hoặc lưới val T4. Chưa khóa v1.1, chưa chạy test mới.
+
+- 21/12/2026: Lưới Donut v1.1 (24 cấu hình, val): không cải thiện; cấu hình tốt nhất trùng v1.0 (macro F1 0,5408). Cắt theo YOLO giảm F1 (0,46) do Donut được huấn luyện trên ảnh đầy đủ và TOTAL bị cắt/khác phân phối; repetition_penalty 1,2 với greedy giảm F1 (0,444). Kết luận: đổi cách giải mã không đủ, phải huấn luyện lại (v2.1). Không khóa v1.1. E4 (30 ảnh hóa đơn mới): cả A/B/C kém; % đúng ngày A/B/C 33/0/0, % đúng tiền 16,7/6,7/6,7; trên ảnh rõ (ro) A đúng ngày 4/6, C 0/6 → mô hình học từ MC-OCR không tổng quát sang bố cục hóa đơn mới. Kiểm chéo bộ chấm 30 trường: người–bộ chấm đồng ý 25/30; 5 ca lệch đều do nhãn sai; 14/30 trường nhóm đánh dấu nhãn sai (5 sai chữ, 6 dấu câu/khoảng trắng, 2 thứ tự ghép dòng, 1 thiếu chữ).
+- 21/12/2026: 10.2 đã đọc 90 dự đoán E4 và 924 nhãn train. C sinh năm 2020 ở 3/30 ảnh (cùng hd5), trùng nguyên SELLER train sau clean ở 0/30. CSV có đủ 30 ảnh, Markdown bỏ hd3. ZIP đúng tại data/anh_moi_nho.zip (318/318/86 ảnh). Tiền xử lý cục bộ 722/722, 254 nắn, 12 xoay. Riêng dHash kiểm kê ≤2 có 39 cặp thuộc 10 nhóm, tạm giữ 700. Chưa có kết quả lọc bằng A và đối chiếu MC-OCR hay số ảnh phân công thật.
+- 21/12/2026: Dùng nhóm liên thông, giữ ảnh có phương sai Laplacian cao nhất. CER khi so hai tên dự đoán lấy độ dài lớn hơn làm mẫu số để đối xứng, không đổi bộ chấm mục 8. Không ghép tên trống. Lọc với MC-OCR dùng dHash tính lại trên cả hai phía đã tiền xử lý hoặc ngày và tiền đều có và trùng. Chỉ dùng nhãn train cho 20 ví dụ hướng dẫn. G4 sau khi xuất sheets/gan_nhan_moi.xlsx.
 
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |

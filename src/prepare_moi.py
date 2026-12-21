@@ -16,7 +16,7 @@ from .demo import load_a, load_b, load_c, load_lock, load_policy
 from .donut_v11 import measure
 from .evaluate import load_jsonl, validate_method
 from .method_a_ppocr import save_rows
-from .moi_filter import assign, external, fingerprint, internal, mc_index
+from .moi_filter import assign, external, fingerprint, internal, mc_index, review_pairs, waves
 from .prepare_data import write_new
 from .preprocess import preprocess, read_image
 
@@ -46,7 +46,7 @@ def inventory(z):
             if (path.parent.as_posix() != folder or path.suffix != ".jpg" or path.name in items
                     or "\\" in path.name or len(row["dhash"]) != 16):
                 raise ValueError(f"Tên ảnh hoặc dhash không hợp lệ: {path}")
-            items[path.name] = dict(folder=folder, raw_hash=int(row["dhash"], 16),
+            items[path.name] = dict(folder=folder, raw_hash=int(row["dhash"], 16), md5=row["md5"].strip().lower(),
                                     member="anh_moi_nho/"+row["file"])
     if Counter(n for n in z.namelist() if n.lower().endswith(".jpg")) != Counter(v["member"] for v in items.values()):
         raise ValueError("Ảnh trong ZIP khác kiểm kê.")
@@ -135,10 +135,15 @@ def run(root):
     if not final:
         raise ValueError("Không còn ảnh sau lọc.")
     report = {"goc": len(items), "sau_noi_bo": len(first), "sau_mcocr": len(final)}
-    for name, removed in (("loai_noi_bo", items.keys()-set(first)), ("loai_mcocr", set(first)-set(final))):
-        counts = Counter(items[k]["folder"] for k in removed)
-        report[name] = {folder: counts[folder] for folder in FOLDERS}
+    local, mc = review_pairs(dest)
+    for stage, removed, suspects in (("noi_bo", items.keys()-set(first), local),
+                                     ("mcocr", set(first)-set(final), mc)):
+        report[stage] = {}
+        for name, keys in (("loai_chac_chan", removed), ("nghi_trung", suspects)):
+            counts = Counter(items[k]["folder"] for k in keys)
+            report[stage][name] = {folder: counts[folder] for folder in FOLDERS}
     assignments, report["cua_hang_tam"], report["phan_cong"] = assign(final, items, a)
+    report["so_anh_theo_dot"] = dict(Counter(waves(assignments).values()))
     write_new(dest / "phan_cong.json", json.dumps(assignments, ensure_ascii=False).encode())
     for method in "ABC":
         rows = a if method == "A" else infer(root, method, final)

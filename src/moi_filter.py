@@ -35,9 +35,20 @@ def fingerprint(image):
 
 def transaction(record):
     norm = normalize(record)
-    if norm["date"] and norm["total_cost_vnd"] is not None:
-        return norm["date"], norm["total_cost_vnd"]
-    return None
+    return norm["date"], norm["total_cost_vnd"], (norm["seller"] or "").casefold()
+
+
+def compare_sale(left, right, *, reference=False):
+    day, amount, seller = left
+    other_day, other_amount, other_seller = right
+    same_day = day is not None and day == other_day
+    same_sale = same_day and amount is not None and amount == other_amount
+    cer = None
+    if same_sale and seller and other_seller:
+        # Nội bộ dùng mẫu số đối xứng. Với MC-OCR dùng độ dài tên chuẩn.
+        length = len(other_seller) if reference else max(len(seller), len(other_seller))
+        cer = Levenshtein.distance(seller, other_seller) / length
+    return same_day, same_sale, cer
 
 
 def components(keys, edges):
@@ -59,25 +70,25 @@ def components(keys, edges):
 
 def internal(items, predictions, dest):
     sales = {k: transaction(predictions[k]) for k in items}
-    names = {k: (normalize(predictions[k])["seller"] or "").casefold() for k in items}
-    edges = []
+    edges, rows = [], []
     for a, b in combinations(sorted(items), 2):
         distance = (items[a]["raw_hash"] ^ items[b]["raw_hash"]).bit_count()
-        cer = None
-        if sales[a] and sales[a] == sales[b] and names[a] and names[b]:
-            # Không có nhãn chuẩn ở hai phía. Chọn chuỗi dài hơn làm mẫu số đối xứng.
-            cer = Levenshtein.normalized_distance(names[a], names[b])
-        if distance <= 2 or (cer is not None and cer <= .3):
-            edges.append((a, b, distance, cer))
-    groups = components(items, ((a, b) for a, b, _, _ in edges))
+        same_md5 = bool(items[a].get("md5")) and items[a]["md5"] == items[b].get("md5")
+        _, _, cer = compare_sale(sales[a], sales[b])
+        certain = same_md5 or distance == 0 or (cer is not None and cer <= .3)
+        if certain:
+            edges.append((a, b))
+        if certain or distance <= 2:
+            rows.append(("loai_chac_chan" if certain else "nghi_trung", a, b, distance, int(same_md5), cer))
     keep = {}
-    for group in groups:
+    for group in components(items, edges):
         best = min(group, key=lambda k: (-items[k]["sharpness"], k))
         keep.update(dict.fromkeys(group, best))
     csv_new(dest / "trung_noi_bo.csv",
-            ["giu", "anh_1", "anh_2", "hamming", "cer_cung_ngay_tien", "net_1", "net_2"],
-            ((keep[a], a, b, d, cer, items[a]["sharpness"], items[b]["sharpness"])
-             for a, b, d, cer in edges))
+            ["loai", "anh_1", "anh_2", "hamming", "cung_md5", "cer_cung_ngay_tien",
+             "net_1", "net_2", "giu_1", "giu_2"],
+            ((kind, a, b, d, md5, cer, items[a]["sharpness"], items[b]["sharpness"], keep[a], keep[b])
+             for kind, a, b, d, md5, cer in rows))
     return sorted(set(keep.values()))
 
 
@@ -96,16 +107,49 @@ def mc_index(root):
 
 def external(keys, items, predictions, reference, dest):
     sales = {k: transaction(predictions[k]) for k in keys}
-    matches, excluded = [], set()
+    matches, excluded = defaultdict(list), set()
     for ref, code, sale in reference:
         for k in keys:
             distance = (items[k]["pre_hash"] ^ code).bit_count()
-            same = sale is not None and sale == sales[k]
-            if distance <= 6 or same:
+            same_day, same_sale, cer = compare_sale(sales[k], sale, reference=True)
+            certain = (cer is not None and cer <= .5) or (distance <= 6 and same_day)
+            if certain:
                 excluded.add(k)
-                matches.append((k, items[k]["folder"], ref, distance, int(same)))
-    csv_new(dest / "trung_mcocr.csv", ["image_id", "thu_muc", "mcocr_id", "hamming", "cung_ngay_tien"], matches)
+            if certain or distance <= 6:
+                kind = "loai_chac_chan" if certain else "nghi_trung_mcocr"
+                matches[k].append((distance, ref, kind, int(same_day), int(same_sale), cer))
+    # Quyết định trên toàn bộ MC-OCR trước khi giới hạn ba dòng gần nhất.
+    csv_new(dest / "trung_mcocr.csv",
+            ["image_id", "thu_muc", "bi_loai", "hamming", "mcocr_id", "loai", "cung_ngay",
+             "cung_ngay_tien", "cer_seller"],
+            ((k, items[k]["folder"], int(k in excluded), *row)
+             for k in sorted(matches) for row in sorted(matches[k])[:3]))
     return sorted(set(keys)-excluded)
+
+
+def review_pairs(dest):
+    """Đếm ảnh giữ lại theo từng bước, không đếm lặp khi một ảnh có nhiều cặp."""
+    local, mc = defaultdict(set), defaultdict(list)
+    with (dest / "trung_noi_bo.csv").open(encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            a, b = row["giu_1"], row["giu_2"]
+            if row["loai"] == "nghi_trung" and a != b:
+                local[a].add(b)
+                local[b].add(a)
+    with (dest / "trung_mcocr.csv").open(encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            if row["bi_loai"] == "0" and row["loai"] == "nghi_trung_mcocr":
+                mc[row["image_id"]].append(row["mcocr_id"])
+    return local, mc
+
+
+def waves(assignments):
+    counts = Counter()
+    result = {}
+    for key, (_, owner) in assignments.items():
+        counts[owner] += 1
+        result[key] = 1 if counts[owner] <= 75 else 2
+    return result
 
 
 def store_name(value):

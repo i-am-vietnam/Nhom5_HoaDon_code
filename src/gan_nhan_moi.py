@@ -13,15 +13,17 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 from .config import DRIVE_ROOT, FIELDS
 from .evaluate import load_jsonl, validate_method
+from .moi_filter import review_pairs, waves
 from .normalize_business import normalize
 from .prepare_data import write_new
 
 STATUS = ("OK", "KHONG_DOC_DUOC", "TRUNG", "CO_THONG_TIN_CA_NHAN")
 HEADERS = ["image_id", "link_anh", "cua_hang_tam", "nguoi_gan", *FIELDS, "trang_thai", "ghi_chu",
+           "dot", "link_mcocr", "link_mcocr_2", "link_mcocr_3",
            *(f"goi_y_{m}_{f}" for f in FIELDS for m in "ABC")]
 
 
-def drive_links(service, keys):
+def drive_links(service, keys, *, mcocr=False):
     """Lấy liên kết thật theo thư mục. Không cấp quyền hoặc tạo link công khai."""
     def children(parent, query):
         token = None
@@ -35,7 +37,8 @@ def drive_links(service, keys):
                 break
 
     parent = "root"
-    for name in ("Nhom5_HoaDon", "data", "moi", "images_pre"):
+    folders_path = ("data", "images_pre") if mcocr else ("data", "moi", "images_pre")
+    for name in ("Nhom5_HoaDon", *folders_path):
         folders = list(children(parent, f"name='{name}' and mimeType='application/vnd.google-apps.folder'"))
         if len(folders) != 1:
             raise ValueError(f"Cần đúng một thư mục {name}. Kiểm tra tài khoản Drive và chờ đồng bộ.")
@@ -99,14 +102,16 @@ def style(ws, widths, headers):
         ws.row_dimensions[i].height = min(400, 16*lines+4)
 
 
-def workbook(assignments, links, pred, train):
+def workbook(assignments, links, pred, train, *, local=None, mc=None, mc_links=None):
+    local, mc = local or {}, mc or {}
+    rounds = waves(assignments)
     wb = Workbook()
     guide = wb.active
     guide.title = "huong_dan"
     guide.append(["Mục", "Cách gán nhãn hóa đơn", "Lưu ý"])
-    guide.append(["Bắt đầu", "Lọc theo nguoi_gan, mở ảnh và kiểm tra cả bốn ô đã điền từ A. "
+    guide.append(["Bắt đầu", "Lọc theo nguoi_gan và dot (làm đợt 1 trước), mở ảnh và kiểm tra cả bốn ô đã điền từ A. "
                   "Sửa trực tiếp các ô E–H. Đối chiếu gợi ý A/B/C ở bên phải nếu cần.",
-                  "Mã cửa hàng là tạm thời. Báo mã gom nhầm ở ghi_chu."])
+                  "Nếu nghi trùng, tìm mã ảnh trong bảng hoặc mở các link_mcocr. So số biên lai, ngày và tiền trước khi chọn TRUNG."])
     guide.append(["Chép nguyên văn", "Giữ dấu tiếng Việt, chữ hoa, chữ thường, dấu câu, khoảng cách và cách viết số. "
                   "Đọc từ trên xuống dưới, cùng hàng từ trái qua phải. Nối các đoạn bằng một dấu cách.",
                   "Xóa gợi ý và để trống nếu trên ảnh không có trường. Không đoán."])
@@ -128,20 +133,26 @@ def workbook(assignments, links, pred, train):
     ws = wb.create_sheet("gan_nhan")
     ws.append(HEADERS)
     for i, (key, (store, owner)) in enumerate(assignments.items(), 2):
-        ws.append([key, "Mở ảnh", store, owner, *(pred["A"][key]["fields"][f] for f in FIELDS), None, None,
+        notes = [f"nghi trùng với {other} — kiểm tra" for other in sorted(local.get(key, ())) if other in assignments]
+        refs = mc.get(key, ())
+        notes.extend(f"nghi trùng MC-OCR {ref} — kiểm tra" for ref in refs)
+        ws.append([key, "Mở ảnh", store, owner, *(pred["A"][key]["fields"][f] for f in FIELDS),
+                   None, "\n".join(notes) or None, rounds[key], None, None, None,
                    *(pred[m][key]["fields"][f] for f in FIELDS for m in "ABC")])
         ws.cell(i, 2).hyperlink = links[key]
+        for col, ref in enumerate(refs, 12):
+            ws.cell(i, col, ref).hyperlink = mc_links[ref]
     ws.auto_filter.ref = ws.dimensions
     ws.freeze_panes = "E2"
     dv = DataValidation(type="list", formula1='"'+",".join(STATUS)+'"', allow_blank=True, showErrorMessage=True)
     dv.error = "Chọn một trạng thái trong danh sách."
     ws.add_data_validation(dv)
     dv.add(f"I2:I{ws.max_row}")
-    style(ws, [28, 13, 18, 15, 32, 48, 34, 34, 32, 30]+[34]*12, {1})
+    style(ws, [28, 13, 18, 15, 32, 48, 34, 34, 32, 60, 9]+[34]*15, {1})
     return wb
 
 
-def export(root, links):
+def export(root, links, mc_links=None):
     dest = root / "data/moi"
     assignments = json.loads((dest / "phan_cong.json").read_text(encoding="utf-8"))
     train = load_jsonl(root / "data/gt/gt_train.jsonl")
@@ -154,12 +165,16 @@ def export(root, links):
     if target.exists():
         raise FileExistsError(f"CẦN XÁC NHẬN – G3. Đã có {target}")
     buf = BytesIO()
-    workbook(assignments, links, pred, train).save(buf)
+    local, mc = review_pairs(dest)
+    workbook(assignments, links, pred, train, local=local, mc=mc, mc_links=mc_links).save(buf)
     check = load_workbook(BytesIO(buf.getvalue()))
     sheet = check["gan_nhan"]
     if sheet.max_row != len(assignments)+1 or check["huong_dan"].max_row != 29:
         raise ValueError("Thiếu dòng trong bảng.")
     for i, key in enumerate(assignments, 2):
+        for col, ref in enumerate(mc.get(key, ()), 12):
+            if sheet.cell(i, col).hyperlink.target != mc_links[ref]:
+                raise ValueError(f"Lỗi liên kết MC-OCR dòng {i}")
         if sheet.cell(i, 2).hyperlink.target != links[key] or sheet.cell(i, 9).value is not None:
             raise ValueError(f"Lỗi liên kết hoặc trạng thái dòng {i}")
     write_new(target, buf.getvalue())
@@ -173,7 +188,8 @@ def main():
     parser.add_argument("--root", type=Path, default=Path(DRIVE_ROOT))
     parser.add_argument("--links", type=Path, required=True, help="JSON ánh xạ image_id sang liên kết Drive")
     args = parser.parse_args()
-    export(args.root, json.loads(args.links.read_text(encoding="utf-8")))
+    links = json.loads(args.links.read_text(encoding="utf-8"))
+    export(args.root, links, links)
 
 
 if __name__ == "__main__":

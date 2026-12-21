@@ -642,6 +642,9 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 21/12/2026: 10.2 đã đọc 90 dự đoán E4 và 924 nhãn train. C sinh năm 2020 ở 3/30 ảnh (cùng hd5), trùng nguyên SELLER train sau clean ở 0/30. CSV có đủ 30 ảnh, Markdown bỏ hd3. ZIP đúng tại data/anh_moi_nho.zip (318/318/86 ảnh). Tiền xử lý cục bộ 722/722, 254 nắn, 12 xoay. Riêng dHash kiểm kê ≤2 có 39 cặp thuộc 10 nhóm, tạm giữ 700. Chưa có kết quả lọc bằng A và đối chiếu MC-OCR hay số ảnh phân công thật.
 - 21/12/2026: Dùng nhóm liên thông, giữ ảnh có phương sai Laplacian cao nhất. CER khi so hai tên dự đoán lấy độ dài lớn hơn làm mẫu số để đối xứng, không đổi bộ chấm mục 8. Không ghép tên trống. Lọc với MC-OCR dùng dHash tính lại trên cả hai phía đã tiền xử lý hoặc ngày và tiền đều có và trùng. Chỉ dùng nhãn train cho 20 ví dụ hướng dẫn. G4 sau khi xuất sheets/gan_nhan_moi.xlsx.
 
+- 21/12/2026: 10.2a thay luật lọc 10.2. Nội bộ chỉ nối khi cùng MD5, dHash cách 0 hoặc cùng ngày, tiền và CER tên ≤0,3. Khoảng cách 1–2 đơn thuần chỉ đánh dấu để kiểm tra. Với MC-OCR, loại khi cùng ngày và (dHash cách ≤6 hoặc cùng tiền và CER tên so với GT ≤0,5). Ghi tối đa ba mã gần nhất mỗi ảnh. Giữ một người mỗi cụm, 75 ảnh đầu mỗi người thuộc đợt 1.
+- 21/12/2026: Thử cục bộ chỉ bằng mã băm trên 722 ảnh. Bốn cặp dHash cách 0 đều khác MD5 và khác byte, theo quy tắc vẫn loại 3 ảnh, còn 719. Có 35 cặp cách 1–2 trước gộp, còn 23 cặp đại diện liên quan 28 ảnh cần kiểm tra. Hai ảnh Hako Food đều giữ. Chờ notebook 16 để có số cuối sau A và đối chiếu MC-OCR.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

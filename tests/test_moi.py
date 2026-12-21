@@ -50,20 +50,35 @@ class NewDataTests(unittest.TestCase):
             self.pred[k] = record(k, "Shop", "1/1/2026", "1.000")
         self.assertEqual(internal(self.items, self.pred, self.folder), list("bcd"))
 
-    def test_exact_hash_or_md5(self):
-        self.items["a"]["raw_hash"] = 3
+    def test_exact_md5(self):
         self.items["c"]["md5"] = self.items["d"]["md5"] = "f"*32
-        self.assertEqual(internal(self.items, self.pred, self.folder), ["b", "d"])
+        self.assertEqual(internal(self.items, self.pred, self.folder), ["a", "b", "d"])
+        self.items["c"]["pre_md5"] = "e"*32
+        ref = [("r", 0xffff0000, (None, None, ""), "e"*32)]
+        self.assertEqual(external("cd", self.items, self.pred, ref, self.folder), ["d"])
+
+    def test_zero_dhash_is_only_a_warning(self):
+        for i, k in enumerate("abc"):
+            self.items[k].update(raw_hash=0, pre_hash=0, md5=str(i)*32, pre_md5=str(i)*32)
+        self.pred["a"] = record("a", "Shop", "01/01/26", "1000")
+        self.pred["b"] = record("b", "Shop", "01/01/26", "2000")
+        self.assertEqual(internal(self.items, self.pred, self.folder), list("abcd"))
+        ref = [("r", 0, ("2026-01-01", 3000, "shop"), "f"*32)]
+        self.assertEqual(external("abc", self.items, self.pred, ref, self.folder), list("abc"))
+        local, mc = review_pairs(self.folder)
+        for k in "abc":
+            self.assertEqual(local[k], set("abc")-{k})
+            self.assertEqual(mc[k], ["r"])
 
     def test_mc_threshold_and_normalized_match(self):
         self.pred["d"] = record("d", "Shop", "1/1/2026", "1.000")
         self.pred["a"] = record("a", None, "01/01/26")
         self.pred["b"] = record("b", "Shop", "2/1/2026", "1.000")
         ref = [("r", 63, ("2026-01-01", None, "")), ("s", 0xffff0000, ("2026-01-01", 1000, "shop"))]
-        self.assertEqual(external("abcd", self.items, self.pred, ref, self.folder), ["b", "c"])
+        self.assertEqual(external("abcd", self.items, self.pred, ref, self.folder), ["a", "b", "c"])
         with (self.folder / "trung_mcocr.csv").open(encoding="utf-8-sig") as f:
             rows = list(csv.DictReader(f))
-        self.assertEqual([r["image_id"] for r in rows if r["loai"] == "nghi_trung_mcocr"], ["b", "c"])
+        self.assertEqual([r["image_id"] for r in rows if r["loai"] == "nghi_trung_mcocr"], ["a", "b", "c"])
 
     def test_mc_seller_uses_gt_length(self):
         self.pred["a"] = record("a", "ABCDXYZ", "1/1/26", "1000")

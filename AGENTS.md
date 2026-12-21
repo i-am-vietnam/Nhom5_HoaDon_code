@@ -645,6 +645,8 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 21/12/2026: 10.2a thay luật lọc 10.2. Nội bộ chỉ nối khi cùng MD5, dHash cách 0 hoặc cùng ngày, tiền và CER tên ≤0,3. Khoảng cách 1–2 đơn thuần chỉ đánh dấu để kiểm tra. Với MC-OCR, loại khi cùng ngày và (dHash cách ≤6 hoặc cùng tiền và CER tên so với GT ≤0,5). Ghi tối đa ba mã gần nhất mỗi ảnh. Giữ một người mỗi cụm, 75 ảnh đầu mỗi người thuộc đợt 1.
 - 21/12/2026: Thử cục bộ chỉ bằng mã băm trên 722 ảnh. Bốn cặp dHash cách 0 đều khác MD5 và khác byte, theo quy tắc vẫn loại 3 ảnh, còn 719. Có 35 cặp cách 1–2 trước gộp, còn 23 cặp đại diện liên quan 28 ảnh cần kiểm tra. Hai ảnh Hako Food đều giữ. Chờ notebook 16 để có số cuối sau A và đối chiếu MC-OCR.
 
+- 21/12/2026: 10.2b thay luật 10.2a sau khi xác nhận ba ảnh AEON và Circle K khác hóa đơn dù dHash cách 0. Chỉ loại khi MD5 trùng (nội bộ dùng kiểm kê, đối chiếu MC-OCR dùng tệp đã tiền xử lý hai phía) hoặc cùng ngày, cùng tiền và CER tên ≤0,3 nội bộ / ≤0,5 so với GT. dHash từ 0 đến 2 nội bộ hoặc 0 đến 6 với MC-OCR chỉ gợi ý kiểm tra nếu thiếu căn cứ loại. Kiểm kê 722 ảnh có 722 MD5 khác nhau, loại 0, giữ 722, nghi trùng 32 ảnh thuộc 39 cặp (14/9/9 theo anh_test_1, anh_test_2, Tien_suu_tam). Chưa xét OCR hoặc chạy đối chiếu MC-OCR. test_moi.py đạt 13/13.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

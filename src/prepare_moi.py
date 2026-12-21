@@ -16,7 +16,7 @@ from .demo import load_a, load_b, load_c, load_lock, load_policy
 from .donut_v11 import measure
 from .evaluate import load_jsonl, validate_method
 from .method_a_ppocr import save_rows
-from .moi_filter import assign, external, fingerprint, internal, mc_index, review_pairs, waves
+from .moi_filter import assign, external, file_md5, fingerprint, internal, mc_index, review_pairs, waves
 from .prepare_data import write_new
 from .preprocess import preprocess, read_image
 
@@ -78,7 +78,8 @@ def prepare(root):
                 write_new(meta_path, json.dumps(meta, allow_nan=False).encode())
             image = read_image(target)
             gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-            item.update(pre_hash=fingerprint(image), sharpness=float(cv2.Laplacian(gray, cv2.CV_64F).var()))
+            item.update(pre_hash=fingerprint(image), pre_md5=file_md5(target),
+                        sharpness=float(cv2.Laplacian(gray, cv2.CV_64F).var()))
             if i % 100 == 0:
                 print("Tiền xử lý", i, flush=True)
     return items

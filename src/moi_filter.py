@@ -1,5 +1,6 @@
 """Lọc trùng và phân công. Không dùng dự đoán B/C để quyết định nhóm."""
 import csv
+import hashlib
 from collections import Counter, defaultdict
 from io import StringIO
 from itertools import combinations
@@ -24,6 +25,10 @@ def csv_new(path, columns, rows):
     writer.writerow(columns)
     writer.writerows(rows)
     write_new(path, out.getvalue().encode("utf-8-sig"))
+
+
+def file_md5(path):
+    return hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest()
 
 
 def fingerprint(image):
@@ -75,7 +80,7 @@ def internal(items, predictions, dest):
         distance = (items[a]["raw_hash"] ^ items[b]["raw_hash"]).bit_count()
         same_md5 = bool(items[a].get("md5")) and items[a]["md5"] == items[b].get("md5")
         _, _, cer = compare_sale(sales[a], sales[b])
-        certain = same_md5 or distance == 0 or (cer is not None and cer <= .3)
+        certain = same_md5 or (cer is not None and cer <= .3)
         if certain:
             edges.append((a, b))
         if certain or distance <= 2:
@@ -101,27 +106,29 @@ def mc_index(root):
             raise ValueError(f"Thiếu hoặc trùng ảnh MC-OCR trong {split}.")
         seen.update(gt)
         for key, record in gt.items():
-            image = read_image(root / "data/images_pre" / key)
-            yield key, fingerprint(image), transaction(record)
+            path = root / "data/images_pre" / key
+            yield key, fingerprint(read_image(path)), transaction(record), file_md5(path)
 
 
 def external(keys, items, predictions, reference, dest):
     sales = {k: transaction(predictions[k]) for k in keys}
     matches, excluded = defaultdict(list), set()
-    for ref, code, sale in reference:
+    for ref, code, sale, *digest in reference:
+        ref_md5 = digest[0] if digest else None
         for k in keys:
             distance = (items[k]["pre_hash"] ^ code).bit_count()
             same_day, same_sale, cer = compare_sale(sales[k], sale, reference=True)
-            certain = (cer is not None and cer <= .5) or (distance <= 6 and same_day)
+            same_md5 = bool(ref_md5) and items[k].get("pre_md5") == ref_md5
+            certain = same_md5 or (cer is not None and cer <= .5)
             if certain:
                 excluded.add(k)
             if certain or distance <= 6:
                 kind = "loai_chac_chan" if certain else "nghi_trung_mcocr"
-                matches[k].append((distance, ref, kind, int(same_day), int(same_sale), cer))
+                matches[k].append((distance, ref, kind, int(same_day), int(same_sale), cer, int(same_md5)))
     # Quyết định trên toàn bộ MC-OCR trước khi giới hạn ba dòng gần nhất.
     csv_new(dest / "trung_mcocr.csv",
             ["image_id", "thu_muc", "bi_loai", "hamming", "mcocr_id", "loai", "cung_ngay",
-             "cung_ngay_tien", "cer_seller"],
+             "cung_ngay_tien", "cer_seller", "cung_md5"],
             ((k, items[k]["folder"], int(k in excluded), *row)
              for k in sorted(matches) for row in sorted(matches[k])[:3]))
     return sorted(set(keys)-excluded)

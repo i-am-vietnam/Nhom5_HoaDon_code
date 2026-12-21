@@ -23,7 +23,7 @@ HEADERS = ["image_id", "link_anh", "cua_hang_tam", "nguoi_gan", *FIELDS, "trang_
            *(f"goi_y_{m}_{f}" for f in FIELDS for m in "ABC")]
 
 
-def drive_links(service, keys, *, mcocr=False):
+def drive_links(service, keys, *, mcocr=False, folders_path=None):
     """Lấy liên kết thật theo thư mục. Không cấp quyền hoặc tạo link công khai."""
     def children(parent, query):
         token = None
@@ -37,7 +37,8 @@ def drive_links(service, keys, *, mcocr=False):
                 break
 
     parent = "root"
-    folders_path = ("data", "images_pre") if mcocr else ("data", "moi", "images_pre")
+    if folders_path is None:
+        folders_path = ("data", "images_pre") if mcocr else ("data", "moi", "images_pre")
     for name in ("Nhom5_HoaDon", *folders_path):
         folders = list(children(parent, f"name='{name}' and mimeType='application/vnd.google-apps.folder'"))
         if len(folders) != 1:

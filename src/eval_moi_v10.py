@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import json
 
-from .build_gt_moi import verify
+from .apply_kiem_tra_test import MARKER, verified_gt
 from .config import DRIVE_ROOT
 from .evaluate import evaluate, load_jsonl, ratio, validate_method, write_csv
 from .normalize_business import normalize
@@ -27,6 +27,7 @@ def scores(split, method, gt, pred):
 
 
 def run(root):
+    gt = verified_gt(root)
     target = root / "results/moi_v10.csv"
     if target.exists():
         print("Đã có kết quả, không chấm lại.", target)
@@ -34,17 +35,13 @@ def run(root):
     lock = json.loads((root/"logs/test_v1.0_started.json").read_text(encoding="utf8"))
     if lock["tag"] != "v1.0" or lock["C"]["epoch"] != 8:
         raise ValueError("Sai bản khóa.")
-    gt = {}
-    for split in ("test_seen", "test_unseen"):
-        verify(root, split)
-        gt[split] = load_jsonl(root/f"data/gt/gt_moi_{split}.jsonl")
     pred = {m: load_jsonl(root/f"preds/{m}_moi.jsonl") for m in "ABC"}
     for m, rows in pred.items():
         validate_method(rows, m)
         if any(truth.keys()-rows.keys() for truth in gt.values()):
             raise ValueError(f"Thiếu dự đoán {m}. Không chấm thiếu ảnh.")
     with (root/"logs/moi_v10_started.json").open("x", encoding="utf8") as out:
-        out.write((root/"logs/gt_moi.json").read_text(encoding="utf8"))
+        out.write((root/MARKER).read_text(encoding="utf8"))
     results = [scores(split, m, truth, pred[m]) for split, truth in gt.items() for m in "ABC"]
     write_csv(target, results, exclusive=True)
     write_new(root/"logs/moi_v10.csv", target.read_bytes())

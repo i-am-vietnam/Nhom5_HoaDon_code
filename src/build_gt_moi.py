@@ -191,6 +191,11 @@ def json_bytes(value):
     return (json.dumps(value, ensure_ascii=False, sort_keys=True)+"\n").encode()
 
 
+def source_gt(split):
+    folder = "data/gt/so_bo" if split.startswith("test_") else "data/gt"
+    return f"{folder}/gt_moi_{split}.jsonl"
+
+
 def build(root, data, revision, cutoff, trial):
     if not trial and (not cutoff or datetime.now(VN) < datetime.fromisoformat(cutoff)):
         raise ValueError("Chưa đến thời điểm chốt.")
@@ -224,7 +229,7 @@ def build(root, data, revision, cutoff, trial):
     outputs = {}
     for s, ids in split.items():
         outputs[f"data/moi/splits/{s}.txt"] = ("\n".join(ids)+"\n").encode()
-        outputs[f"data/gt/gt_moi_{s}.jsonl"] = b"".join(json_bytes(records[k]) for k in ids)
+        outputs[source_gt(s)] = b"".join(json_bytes(records[k]) for k in ids)
     report["files"] = {p: sha256(b).hexdigest() for p, b in outputs.items()}
     log = root / "logs/gt_moi.json"
     if log.exists() and log.read_bytes() != json_bytes(report):
@@ -241,7 +246,7 @@ def build(root, data, revision, cutoff, trial):
 
 def verify(root, split):
     report = json.loads((root/"logs/gt_moi.json").read_text(encoding="utf8"))
-    for path in (f"data/moi/splits/{split}.txt", f"data/gt/gt_moi_{split}.jsonl"):
+    for path in (f"data/moi/splits/{split}.txt", source_gt(split)):
         if sha256((root/path).read_bytes()).hexdigest() != report["files"][path]:
             raise ValueError(f"Dữ liệu khác bản chốt: {path}")
 

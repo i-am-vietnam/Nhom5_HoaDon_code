@@ -388,7 +388,7 @@ Ký hiệu người làm: **[C]** = người làm chính (code), **[H1]**, **[H2
 - 10.1 [C] E4 dùng chung ảnh tiền xử lý cho A/B/C và C11 sau khóa. Chấm ngày, tiền sau chuẩn hóa, CER và khớp mềm tên/địa chỉ, loại từng trường không đọc được. Không dùng E4 để chọn cấu hình.
 - 10.1 [C, H1] Chạy E0, minh họa 5 cặp từ dự đoán đã lưu, kiểm chéo 30 cặp bằng bảng tính riêng.
 - 10.2 [C] Lập bảng E4 từ dự đoán cũ. Chuẩn bị 722 ảnh mới, lọc trùng nội bộ bằng A và dHash, sau đó đối chiếu một chiều với 1.155 ảnh MC-OCR chỉ để loại trùng. Không suy luận hay chấm lại test. Xuất gợi ý A/B/C v1.0 và bảng gán nhãn theo cụm cửa hàng. Dừng G4, chưa chia tập.
-- 10.3 [C] Trước 17h ngày 21/12 chỉ thử trong data/moi/thu_nghiem. Sau chốt, chia theo cửa hàng và dHash, đo v1.0 một lần bằng dự đoán mới đã lưu. Thử 20 ảnh rồi dừng G2. Chỉ người làm chính chạy Donut v2.1 đầy đủ. Chọn theo trung bình macro F1 hai tập val. Chưa chạy test v2.1.
+- 10.3 [C] Trước 17h ngày 21/12 chỉ thử trong data/moi/thu_nghiem. Sau chốt, chia theo cửa hàng và dHash, xuất phiếu kiểm độc lập. Chỉ đo v1.0 một lần bằng dự đoán đã lưu sau khi có gt_moi_v1. Thử 20 ảnh rồi dừng G2. Chỉ người làm chính chạy Donut v2.1 đầy đủ. Chọn theo trung bình macro F1 hai tập val. Chưa chạy test v2.1.
 
 ---
 
@@ -548,7 +548,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 9 Báo cáo, slide | Chưa làm | | |
 | 10.1 Donut v1.1 | Kết quả âm (negative result), không khóa | 21/12/2026 | 24 cấu hình val, tốt nhất trùng v1.0. Hủy Phần 2, không tạo thẻ hoặc chạy test mới. |
 | 10.2 Chuẩn bị gán nhãn | Đã xong đợt 1 | 21/12/2026 | Phiếu có 664 ảnh, đã xử lý 300 dòng đầu theo đợt. |
-| 10.3 Dữ liệu mới và Donut v2.1 | Chờ chốt 17h và thử T4 | 21/12/2026 | `17_v21.ipynb` mặc định tắt huấn luyện đầy đủ. |
+| 10.3 Dữ liệu mới và Donut v2.1 | Chờ chốt 17h và thử T4 | 21/12/2026 | `17_v21.ipynb` xuất phiếu rồi thử huấn luyện. Chạy riêng notebook 18 sau khi kiểm đủ hai tập. |
 
 ### 13.2. Quyết định và phát hiện quan trọng (ghi nối tiếp)
 - 06/12/2026: Giảng viên chốt kiến trúc Hình 1 (mục 2). Chấm trước chuẩn hóa nghiệp vụ.
@@ -652,6 +652,11 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 21/12/2026: Nhóm gán nhãn đợt 1 xong 300/300 (186 OK, 54 CO_THONG_TIN_CA_NHAN, 51 KHONG_DOC_DUOC, 9 TRUNG). Claude kiểm tra ngẫu nhiên 5 ảnh OK: nhãn khớp ảnh. KHONG_DOC_DUOC tập trung ở anh_test (ảnh bị che sọc dọc).
 - 21/12/2026: 10.3 xem trước 240 dòng đủ điều kiện. G57 lưu kiểu ngày Excel, đọc theo định dạng tiếng Việt của ô. So tỷ số RapidFuzz trên 12 ký tự đầu đã làm sạch. Khối dHash ≤2 nối chuỗi lớn với cửa hàng khác được đưa vào train cùng toàn bộ cửa hàng nhỏ liên quan. Đếm tạm train/val/test_seen/test_unseen = 135/25/41/39, số cụm tương ứng 30/11/4/33. Không ghi tập chính thức hoặc chấm v1.0 trước 17h.
 - 21/12/2026: Trên 135 ảnh train tạm, tokenizer v2 có 4/8.455 token chưa biết (0,0473%). Đã kiểm tra tăng cường và mã hóa thật trên 15 ảnh MC-OCR train + 5 ảnh mới chuỗi lớn. Chưa chạy cập nhật trọng số trên T4 vì không kết nối được Colab. Sau 17h chạy lại notebook 17 từ đầu với mốc 17:00 giờ Việt Nam. Lượt đầy đủ lưu riêng từng epoch và trạng thái tối ưu, cần dự trù khoảng 2,43 GB/epoch. Không ghi đè v1.0.
+
+- 21/12/2026: Quy ước cho bước 10.3, đang chờ chốt và kiểm phiếu. Nhãn ảnh mới: AI đọc ảnh tạo nhãn sơ bộ; tập test mới được người kiểm 100% bằng mắt (gt_moi_v1).
+- Mỗi ảnh giao người khác người gán. Không dùng AI khi kiểm. Notebook 17 lưu nhãn kiểm thử sơ bộ ở `data/gt/so_bo/`. Notebook 18 xác minh phiếu, tạo nhãn đã kiểm và báo tỷ lệ đúng của nhãn sơ bộ sau lần xem lại ban đầu, rồi mới chấm v1.0. Huấn luyện chỉ dùng train và val, độc lập với phiếu.
+
+- Xem trước trong bộ nhớ với phiếu đợt 1 có 80 ảnh kiểm thử, mỗi người nhận 20 ảnh, không ai kiểm ảnh mình đã gán. Số chính thức phụ thuộc phiếu chốt lúc 17h.
 
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |

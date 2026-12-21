@@ -6,11 +6,28 @@ import unittest
 from unittest.mock import patch
 
 from src import don_drive as du, donut_v21_train as train
+from src import drive_trash
 from src.build_gt_moi import json_bytes
 from src.prepare_data import write_new
 
 
 class StorageTest(unittest.TestCase):
+    @patch.object(drive_trash, "identify", return_value="folder")
+    def test_read_only(self, identify):
+        from unittest.mock import Mock
+        api = Mock()
+        for key in (du.B, du.C+"/state.json"):
+            write_new(self.root/key, b"keep")
+        import json
+        lock = json.loads((Path(__file__).resolve().parents[1]/"logs/test_lock_v2.1.json").read_bytes())
+        write_new(self.root/lock["checkpoint"]/"state.json", b"keep")
+        api.list.return_value.execute.return_value = {"files": [
+            dict(id="old", name="training.pt", size="123", trashed=True, mimeType="application/octet-stream")]}
+        totals = drive_trash.dry_run(api, self.root)
+        self.assertEqual(totals["Thùng rác", "models/donut_v21/training.pt"], (1, 123))
+        api.delete.assert_not_called()
+        api.emptyTrash.assert_not_called()
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

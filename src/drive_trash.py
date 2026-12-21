@@ -1,4 +1,5 @@
-"""Dọn đúng tệp checkpoint vừa chuyển vào Thùng rác qua Drive gắn trên Colab."""
+"""Kiểm kê chỉ đọc từ dòng lệnh. Hàm dọn riêng chỉ dùng cho lượt đã duyệt."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -80,3 +81,64 @@ def remove_checkpoint(root, path):
             purge(api, records)
         except Exception:
             print(WARNING, flush=True)
+
+
+def children(api, parent):
+    token = None
+    while True:
+        page = api.list(q=f"'{parent}' in parents", pageToken=token, pageSize=1000,
+                        fields="nextPageToken,files(id,name,trashed,mimeType,size)").execute()
+        yield from page.get("files", [])
+        token = page.get("nextPageToken")
+        if not token:
+            return
+
+
+def dry_run(api, root):
+    """Chỉ đọc. Không gọi purge, không dùng tên tệp để quyết định xóa."""
+    lock = json.loads((Path(__file__).resolve().parents[1]/"logs/test_lock_v2.1.json").read_bytes())
+    keep = ("models/donut_v2/best", lock["checkpoint"], "models/yolo/best.pt")
+    for path in keep:
+        if not (root/path).exists():
+            raise ValueError(f"Không thấy bản phải giữ {path}.")
+        print("GIỮ", path)
+    cache = {root.parent: "root"}
+    totals = {}
+
+    def visit(parent, prefix, group=None, trashed=False):
+        for item in children(api, parent):
+            name = item["name"]
+            if "/" in name or name in (".", ".."):
+                continue
+            path = prefix+"/"+name
+            if path in keep:
+                continue
+            gone = trashed or item["trashed"]
+            bucket = group
+            if not group and (gone or name.startswith("epoch_08_") or prefix == "data/moi/thu_nghiem"):
+                bucket = path
+            if item["mimeType"] == "application/vnd.google-apps.folder":
+                visit(item["id"], path, bucket, gone)
+            elif bucket:
+                key = ("Thùng rác" if gone else "Chờ duyệt", bucket)
+                count, size = totals.get(key, (0, 0))
+                totals[key] = count+1, size+int(item.get("size", 0))
+
+    for folder in ("models/donut_v21", "data/moi/thu_nghiem", "models/donut", "models/donut_v2", "models/yolo"):
+        if (root/folder).is_dir():
+            visit(identify(api, root/folder, cache), folder)
+    for (status, name), (count, size) in sorted(totals.items()):
+        print(status, name, count, "tệp", size, "byte")
+    print("Chỉ liệt kê. Không xóa tệp. Không thấy đường dẫn gốc thì không quy tệp rác cho dự án.")
+    return totals
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dry-run", action="store_true", help="Chỉ liệt kê, cũng là mặc định")
+    parser.parse_args()
+    dry_run(service_files(), MOUNT)
+
+
+if __name__ == "__main__":
+    main()

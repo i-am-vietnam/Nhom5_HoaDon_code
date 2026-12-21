@@ -720,6 +720,8 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 - 21/12/2026: Thẻ v2.2 tại af982b0. Đã chạy notebook 21 đúng một lượt trên 225 ảnh. Đối chiếu SHA-256 đủ 10 tệp với biên bản. Tỷ lệ đúng ngày/tiền MC-OCR 92,23/92,52%, đã thấy 100/97,56%, chưa thấy 86,84/73,68%, E4 30/30%. Cờ báo 86/225 ảnh, trúng 52/91 trường được báo và phát hiện 52/74 trường sai. Không thay đổi luật sau test.
 - 10.5e: Notebook 14 và demo có lựa chọn C v2.1, v2.2 và so sánh chung. Ảnh có nhãn chỉ dùng kết quả đã lưu. Ảnh mới dùng R3 sau chuẩn hóa, vẫn hiển thị bốn chuỗi của C21. Mặc định tắt Gradio. Đã sửa kiểm thử luồng in của notebook.
 
+- 10.5f: Notebook 22 gọi `src.drive_trash --dry-run`, chỉ đọc danh sách trong phạm vi dự án. Giữ C v1.0, vòng 6 v2.1 và YOLO best.pt. Vòng 8 còn chứa trạng thái để chạy tiếp. Chờ G3 trước mọi thao tác xóa.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

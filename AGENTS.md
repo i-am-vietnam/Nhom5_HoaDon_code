@@ -717,6 +717,9 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 
 - 21/12/2026: Người làm chính xác nhận khóa v2.2 với R3 đã chọn trên val. Giữ nguyên bảy cờ và bốn chuỗi thô của C21. Notebook 21 kiểm tra mã băm đầu vào rồi chỉ chấm một lần bằng các dự đoán đã lưu. Ghi biên bản trước khi chấm và giữ bản kết quả trung gian để khôi phục khi ngắt lúc xuất tệp.
 
+- 21/12/2026: Thẻ v2.2 tại af982b0. Đã chạy notebook 21 đúng một lượt trên 225 ảnh. Đối chiếu SHA-256 đủ 10 tệp với biên bản. Tỷ lệ đúng ngày/tiền MC-OCR 92,23/92,52%, đã thấy 100/97,56%, chưa thấy 86,84/73,68%, E4 30/30%. Cờ báo 86/225 ảnh, trúng 52/91 trường được báo và phát hiện 52/74 trường sai. Không thay đổi luật sau test.
+- 10.5e: Notebook 14 và demo có lựa chọn C v2.1, v2.2 và so sánh chung. Ảnh có nhãn chỉ dùng kết quả đã lưu. Ảnh mới dùng R3 sau chuẩn hóa, vẫn hiển thị bốn chuỗi của C21. Mặc định tắt Gradio. Đã sửa kiểm thử luồng in của notebook.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

@@ -1,4 +1,4 @@
-"""Demo hóa đơn mới với cấu hình v1.0. Chạy python -m src.demo --help."""
+"""Demo ảnh mới và xem lại dự đoán đã lưu, không suy luận lại trên test."""
 
 import argparse
 from datetime import datetime, timezone
@@ -22,8 +22,14 @@ if not __package__:
 
 from . import evaluate, normalize_business, preprocess
 from .config import DRIVE_ROOT, FIELDS, LABEL2ID
+from .v22_rules import combine
 
 METHODS = ("A", "B", "C")
+VIEWS = {"legacy": METHODS, "C21": ("C21",), "v2.2": ("v2.2",),
+         "all": (*METHODS, "C21", "v2.2")}
+TITLES = {"A": "A   PP-OCR", "B": "B   YOLO + VietOCR", "C": "C   Donut v1.0",
+          "C21": "C v2.1", "v2.2": "v2.2 (kết hợp + cờ)"}
+LOCK_DIR = Path(__file__).resolve().parents[1]/"logs"
 COLORS = dict(zip(FIELDS, ("#0065c7", "#047857", "#883dcc", "#c3420b"), strict=True))
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
 COLUMNS = ("seller", "address", "date", "time", "total_cost_vnd")
@@ -66,7 +72,7 @@ def checked(root, lock, name):
         raise ValueError(f"Đường dẫn không hợp lệ: {name}")
     with path.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != lock["sha256"][name]:
-            raise ValueError(f"SHA-256 khác v1.0: {name}")
+            raise ValueError(f"SHA-256 khác bản khóa: {name}")
     return path
 
 
@@ -134,10 +140,36 @@ def load_c(root, lock):
     return predict_c
 
 
-def load_models(root):
+def load_c21(root, _lock):
+    import torch
+    from .donut_train import predict_fields
+    from .method_c_donut import load_checkpoint
+
+    lock = json.loads((LOCK_DIR/"test_lock_v2.1.json").read_bytes())
+    for name in lock["sha256"]:
+        if name.startswith(lock["checkpoint"]+"/"):
+            checked(root, lock, name)
+    model, processor, size, length = load_checkpoint(root/lock["checkpoint"])
+    model.eval().to("cuda")
+
+    def predict(path, generation):
+        return predict_fields(torch, model, processor, path.parent, path.name, size, length,
+                              observe=generation.update)
+    return predict
+
+
+def required(view):
+    requested = set(VIEWS[view])
+    if "v2.2" in requested:
+        requested.update(("A", "B", "C21"))
+    return [m for m in (*METHODS, "C21") if m in requested]
+
+
+def load_models(root, view="legacy"):
     lock = load_lock(root)
     models, errors = {}, {}
-    for method, loader in (("A", load_a), ("B", load_b), ("C", load_c)):
+    for method in required(view):
+        loader = {"A": load_a, "B": load_b, "C": load_c, "C21": load_c21}[method]
         try:
             models[method] = loader(root, lock)
         except Exception as exc:
@@ -155,7 +187,7 @@ def load_models(root):
             torch.cuda.synchronize()
         start = perf_counter()
         error = None
-        if method == "C":
+        if method in ("C", "C21"):
             fields, parsed = models[method](path, generation)
             boxes = []
             if not parsed:
@@ -194,7 +226,7 @@ def result(record, truth=None, sequence=None):
         row["scores"] = {d["field"]: {"cer": d["cer"], "match": d["match"]} for d in details}
     if row["error"]:
         row["flags"].append("parse_fail" if row["error"] == "parse_fail" else "error")
-    if row["method"] == "C":
+    if row["method"] in ("C", "C21"):
         # Lượt v1.0 chỉ lưu bốn trường, không lưu chuỗi trước khi tách thẻ.
         parts = [sequence] if sequence is not None else row["raw"].values()
         if any(repeat_suspect(text or "") for text in parts):
@@ -202,27 +234,47 @@ def result(record, truth=None, sequence=None):
     return row
 
 
-def load_labeled(root):
+def load_labeled(root, view="legacy"):
     lock = load_lock(root)
     ids = checked(root, lock, "data/splits/test.txt").read_text(encoding="utf-8-sig").split()
     gt = evaluate.load_jsonl(checked(root, lock, lock["gt_path"]))
     if list(gt) != ids or any(Path(key).name != key for key in ids):
         raise ValueError("Danh sách ảnh test không khớp nhãn v1.0.")
     predictions = {}
-    for method in METHODS:
-        pred = evaluate.load_jsonl(root / f"preds/{method}_test.jsonl")
+    for method in VIEWS[view]:
+        if method == "v2.2":
+            done = json.loads((root/"logs/test_v2.2_done.json").read_bytes())
+            path = checked(root, {"sha256": done["files"]}, "exports/v22_test.json")
+            rows = json.loads(path.read_bytes())
+            pred = {r["image_id"]: r for r in rows}
+            if len(rows) != len(pred):
+                raise ValueError("Trùng mã ảnh trong bản xuất v2.2.")
+            evaluate.paired_images(gt, pred)
+            predictions[method] = pred
+            continue
+        path = root/f"preds/{method}_test.jsonl"
+        if method == "C21":
+            checked(root, json.loads((LOCK_DIR/"test_lock_v2.2.json").read_bytes()), "preds/C21_test.jsonl")
+        pred = evaluate.load_jsonl(path)
         evaluate.validate_method(pred, method)
         evaluate.paired_images(gt, pred)
         predictions[method] = pred
     return gt, predictions
 
 
-def labeled(root, key, dataset):
+def labeled(root, key, dataset, view=None):
     gt, predictions = dataset
     if key not in gt:
         raise ValueError(f"Ảnh ngoài danh sách test: {key}")
     photo = read_photo(root / "data/images_pre" / key)
-    rows = {m: result(predictions[m][key], gt[key]) for m in METHODS}
+    rows = {}
+    for m in (VIEWS[view] if view else predictions):
+        if m == "v2.2":
+            saved = predictions[m][key]
+            raw = dict(image_id=key, fields=saved["raw"], error=None, boxes=[], method=m, latency_ms=None)
+            rows[m] = {**result(raw, gt[key]), **saved}
+        else:
+            rows[m] = result(predictions[m][key], gt[key])
     return render(photo, rows), rows
 
 
@@ -230,8 +282,9 @@ def read_photo(source):
     return Image.fromarray(cv2.cvtColor(preprocess.read_image(source), cv2.COLOR_BGR2RGB))
 
 
-def process(path, predict, policy):
+def process(path, predict, policy, view="legacy"):
     rows = {}
+    records = {}
     with TemporaryDirectory() as tmp:
         try:
             source = prepare(path, Path(tmp), policy)
@@ -240,7 +293,7 @@ def process(path, predict, policy):
             traceback.print_exc()
             photo = None
             failure = f"preprocess: {exc}"
-        for method in METHODS:
+        for method in required(view):
             generation = {}
             if photo is None:
                 fields, boxes, error, ms = dict.fromkeys(FIELDS), [], failure, None
@@ -251,7 +304,17 @@ def process(path, predict, policy):
                     traceback.print_exc()
                     fields, boxes, error, ms = dict.fromkeys(FIELDS), [], str(exc) or type(exc).__name__, None
             record = dict(image_id=path.name, method=method, fields=fields, boxes=boxes, latency_ms=ms, error=error)
+            records[method] = record
             rows[method] = result(record, sequence=generation.get("raw_sequence"))
+        if "v2.2" in VIEWS[view]:
+            from .build_gt_moi import VN
+            locked = json.loads((LOCK_DIR/"test_lock_v2.2.json").read_bytes())
+            row = combine(records, locked["rule"], datetime.now(VN).date())
+            errors = [f"{m}: {records[m]['error']}" for m in locked["methods"] if records[m]["error"]]
+            if errors:
+                row["flags"].append("error")
+            rows["v2.2"] = dict(row, method="v2.2", boxes=[], error=", ".join(errors) or None, latency_ms=None)
+    rows = {m: rows[m] for m in VIEWS[view]}
     return render(photo, rows), rows
 
 
@@ -292,7 +355,7 @@ def render(photo, rows):
     photo = photo.resize((max(1, round(photo.width * scale)), max(1, round(photo.height * scale))),
                          Image.Resampling.LANCZOS)
     pen = ImageDraw.Draw(photo)
-    for box in rows["B"]["boxes"]:
+    for box in rows.get("B", {}).get("boxes", []):
         x, y, right, bottom = [round(v * scale) for v in box["bbox"]]
         color = COLORS[box["label"]]
         pen.rectangle((x, y, right, bottom), outline=color, width=3)
@@ -302,20 +365,20 @@ def render(photo, rows):
         pen.rectangle((x, y, x + width, y + 23), fill=color)
         pen.text((x + 6, y + 1), label, font=small, fill="white")
 
-    truth = rows["A"].get("ground_truth")
-    labels = ["A   PP-OCR", "B   YOLO + VietOCR", "C   Donut v2"]
-    columns = [rows[m]["raw"] for m in METHODS]
+    truth = next(iter(rows.values())).get("ground_truth")
+    labels = [TITLES[m] for m in rows]
+    columns = [r["raw"] for r in rows.values()]
     if truth is not None:
         labels.insert(0, "Nhãn chuẩn")
         columns.insert(0, truth)
-    width = 360 if truth is not None else 420
+    width = max(360 if truth is not None else 420, 1400 // len(labels))
     right = 720 + width * len(labels)
     table = []
     for field in FIELDS:
         cells = [wrap(column[field], body, width - 34) for column in columns]
         lines = max(value.count("\n") + 1 for value in cells)
         table.append((field, cells, 65 + 36 * lines + (32 if truth is not None else 0)))
-    height = max(photo.height + 48, 340 + sum(h for _, _, h in table))
+    height = max(photo.height + 48, 190 + 50*len(rows) + sum(h for _, _, h in table))
     canvas = Image.new("RGB", (right + 24, height), "#edf2f7")
     canvas.paste(photo, ((720 - photo.width) // 2, 24))
     pen = ImageDraw.Draw(canvas)
@@ -329,7 +392,7 @@ def render(photo, rows):
             x = 720 + i * width
             bg = "white"
             if truth is not None and i:
-                score = rows[METHODS[i - 1]]["scores"][field]
+                score = list(rows.values())[i - 1]["scores"][field]
                 bg = "#d6f5df" if score["match"] else "#ffe0df"
                 status = "Khớp" if score["match"] else "Sai"
                 cer = "—" if score["cer"] is None else f"{score['cer']:.4f}"
@@ -350,19 +413,19 @@ def render(photo, rows):
     return canvas
 
 
-def run(root, paths, mode="new"):
+def run(root, paths, mode="new", view="legacy"):
     if mode == "labeled":
-        dataset = load_labeled(root)
+        dataset = load_labeled(root, view)
         invalid = [key for key in paths if key not in dataset[0]]
         if invalid:
             raise ValueError(f"Ảnh ngoài danh sách test: {invalid}")
     else:
         policy = load_policy(root)
-        predict = load_models(root)
+        predict = load_models(root, view)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     out = root / "demo/output" / stamp
     out.mkdir(parents=True, exist_ok=False)
-    records = {m: [] for m in METHODS}
+    records = {m: [] for m in VIEWS[view]}
     table = []
     failures = 0
     for index, path in enumerate(paths, 1):
@@ -370,7 +433,7 @@ def run(root, paths, mode="new"):
             panel, rows = labeled(root, path, dataset)
             path = Path(path)
         else:
-            panel, rows = process(path, predict, policy)
+            panel, rows = process(path, predict, policy, view)
         with (out / f"{index:04d}_{path.stem[:80]}.png").open("xb") as stream:
             panel.save(stream, format="PNG")
         for method, row in rows.items():
@@ -401,6 +464,7 @@ def run(root, paths, mode="new"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("new", "labeled"), default="new")
+    parser.add_argument("--view", choices=VIEWS, default="legacy")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--images", nargs="+", help="Các image_id test đã có dự đoán v1.0")
     group.add_argument("--input", type=Path, help="Thư mục ảnh mới, mặc định DRIVE/demo/input")
@@ -410,7 +474,7 @@ def main():
     if args.mode == "labeled":
         if not args.images:
             parser.error("Chế độ labeled cần --images và danh sách image_id test.")
-        return run(root, args.images, args.mode)
+        return run(root, args.images, args.mode, args.view)
     if args.images:
         parser.error("--images chỉ dùng với --mode labeled.")
     if args.sample:
@@ -431,7 +495,7 @@ def main():
                        and not p.is_symlink() and p.is_file())
         if not paths:
             parser.error(f"Hãy đặt ảnh vào {folder}")
-    run(root, paths)
+    run(root, paths, view=args.view)
 
 
 if __name__ == "__main__":

@@ -5,10 +5,10 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 
 from .config import DRIVE_ROOT
 from .donut_checkpoint import drive_space
+from .drive_trash import remove_checkpoint
 
 C = "models/donut_v2/best"
 B = "models/yolo/best.pt"
@@ -127,10 +127,7 @@ def main():
         path = root/name
         if snapshot(path) != files:
             raise RuntimeError(f"Dữ liệu đã thay đổi ở {name}. Dừng.")
-        if path.is_dir():
-            shutil.rmtree(path)
-        else:
-            path.unlink()
+        remove_checkpoint(root, path)
         print("Đã xóa", name)
 
 

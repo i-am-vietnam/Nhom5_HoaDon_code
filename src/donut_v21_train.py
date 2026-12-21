@@ -20,6 +20,7 @@ from .build_gt_moi import verify, json_bytes
 from .config import DRIVE_ROOT, SEED
 from .demo import checked, load_lock
 from .donut_checkpoint import readable_weights, drive_space
+from .drive_trash import remove_checkpoint
 from .donut_prepare import target_sequence
 from .donut_train import collate_labels, encoded_labels, matching_training, save_local_training, score_val
 from .donut_v2_val import CHECKPOINT, check_best
@@ -183,9 +184,10 @@ def rotate(torch, root, history, *, just_checked=False):
     update_metrics(root, history)
     for folder, _ in history[:-1]:
         if folder == best:
-            (folder/"training.pt").unlink(missing_ok=True)
+            if (folder/"training.pt").is_file():
+                remove_checkpoint(root, folder/"training.pt")
         elif folder.exists():
-            shutil.rmtree(folder)
+            remove_checkpoint(root, folder)
 
 
 def checkpoint(torch, project, model, processor, optimizer, scheduler, scaler, state):

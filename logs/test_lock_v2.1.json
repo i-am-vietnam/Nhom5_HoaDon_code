@@ -1,0 +1,57 @@
+{
+  "tag": "v2.1",
+  "checkpoint": "models/donut_v21/epoch_06_dc2e35907de14383982a10a0ddf22c66",
+  "epoch": 6,
+  "selection": "mean_macro_f1",
+  "metrics": {
+    "epoch": 6,
+    "loss": 0.1759318390745877,
+    "mc_cer": 0.16765773418796817,
+    "mc_macro_f1": 0.5656105793994834,
+    "mean_macro_f1": 0.6502223263553979,
+    "moi_cer": 0.27555074033947274,
+    "moi_macro_f1": 0.7348340733113123,
+    "train_seconds": 522.3937509359966
+  },
+  "size": [
+    1280,
+    960
+  ],
+  "decoding": "greedy",
+  "num_beams": 1,
+  "do_sample": false,
+  "max_length": 191,
+  "batch_size": 1,
+  "precision": "fp16",
+  "gpu": "Tesla T4",
+  "versions": {
+    "torch": "2.11.0+cu130",
+    "transformers": "5.20.2",
+    "tokenizers": "0.23.3",
+    "safetensors": "0.8.0",
+    "Pillow": "11.3.0",
+    "rapidfuzz": "3.14.7"
+  },
+  "sha256": {
+    "models/donut_v21/epoch_06_dc2e35907de14383982a10a0ddf22c66/state.json": "aa78299cdbfd24fc24b025c2ff3e8777b8420cac98995510aa8703f3c6e3151b",
+    "models/donut_v21/epoch_06_dc2e35907de14383982a10a0ddf22c66/tokenizer_config.json": "167c1bb166a8b47d1ec44e627527dbb88d3cd10c18eca3ac22fb14f5d6847256",
+    "models/donut_v21/epoch_06_dc2e35907de14383982a10a0ddf22c66/tokenizer.json": "27eddf37f6d4d4bc9f5fbe76cac3e5402cc06bd9b81da86462438c942eb90bf4",
+    "models/donut_v21/epoch_06_dc2e35907de14383982a10a0ddf22c66/model.safetensors": "2942f8f17d0b6c78a20970eab3291be0108c8ab62607b270411e3e98fff64000",
+    "models/donut_v21/epoch_06_dc2e35907de14383982a10a0ddf22c66/processor_config.json": "c54e11fae9d8bcb6811db94788f493e3eb873c773aafc6f48246e6d86dec68af",
+    "models/donut_v21/epoch_06_dc2e35907de14383982a10a0ddf22c66/config.json": "4922516dd9fb3b1c5a51785d134aff11d53409fa5d75e3b19a5e1f4b2a1a6b68",
+    "models/donut_v21/epoch_06_dc2e35907de14383982a10a0ddf22c66/generation_config.json": "484e18c19dc3f55dd870fc672553fdaecdf66a4706e8a4312a3018c8d3fec953",
+    "logs/gt_moi_v1.json": "57d5891e8a2ca4e51f1c22704a5626db16f1bf86ddd3afea49c5a965d2e8c79d",
+    "logs/gt_moi.json": "04e8b083fc76882ecd138256f77a4708f81070291cb3703763c5baa17ec1c2ff",
+    "data/e4/raw/test_image.xlsx": "8d7f8c85afc25d1e35d37ef23d632fb395589841ad488a7753bb1c5ebfef1275",
+    "results/donut_v21_val_epochs.csv": "ea3df988c1f72d4161b9bdbfecceccc1092ab32170946a58148a89953084bf03",
+    "results/bang_chinh.csv": "442cffa216b847614ebff118af1e9e88ba493aa625f3ea5fe1c57dc4c70ecbec",
+    "results/bang_tung_truong.csv": "cc397ea4eca834d3ea9406cd2790910f1ab5232bc63d764df1a1854a8edd6171",
+    "results/dung_gia_tri_nghiep_vu.csv": "f84ffb2f0af2eb8be0cb03042d8fee9ef921aee29360a20a93166092a382630b",
+    "results/moi_v10.csv": "435b104b31eb83edfd1363e4fcc2574bdb82f94f5d8d01bbe1d29ebd7c126111",
+    "results/e4_tong.csv": "96fc32c50e37a5a42cf4780bd60683f8982e81b30a50a8cb384034e90f9c5402",
+    "results/e4_dieu_kien.csv": "74b9de4896c0f95711ae39efca0f60cedabf002d7fc4f19af6dd6896b7940b8a",
+    "data/gt/gt_test_v1.jsonl": "131fd42a799434da7d0e03d2d13f8022cf8dea78ba0bb24d49a74db1b3be11a4",
+    "data/splits/test.txt": "b2f23a1733fab05776ebd27a50b664345356b1d02fcfc1fcf11b2dc8009c5dec",
+    "data/splits/val.txt": "9816cd1219b0497fc513429e7fa0c03b858106f5c4995b38560669761aa1335c"
+  }
+}

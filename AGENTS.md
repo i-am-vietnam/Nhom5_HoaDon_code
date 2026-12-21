@@ -389,6 +389,7 @@ Ký hiệu người làm: **[C]** = người làm chính (code), **[H1]**, **[H2
 - 10.1 [C, H1] Chạy E0, minh họa 5 cặp từ dự đoán đã lưu, kiểm chéo 30 cặp bằng bảng tính riêng.
 - 10.2 [C] Lập bảng E4 từ dự đoán cũ. Chuẩn bị 722 ảnh mới, lọc trùng nội bộ bằng A và dHash, sau đó đối chiếu một chiều với 1.155 ảnh MC-OCR chỉ để loại trùng. Không suy luận hay chấm lại test. Xuất gợi ý A/B/C v1.0 và bảng gán nhãn theo cụm cửa hàng. Dừng G4, chưa chia tập.
 - 10.3 [C] Trước 17h ngày 21/12 chỉ thử trong data/moi/thu_nghiem. Sau chốt, chia theo cửa hàng và dHash, xuất phiếu kiểm độc lập. Chỉ đo v1.0 một lần bằng dự đoán đã lưu sau khi có gt_moi_v1. Thử 20 ảnh rồi dừng G2. Chỉ người làm chính chạy Donut v2.1 đầy đủ. Chọn theo trung bình macro F1 hai tập val. Chưa chạy test v2.1.
+- 10.4 [C] Đã xác nhận khóa v2.1 vòng 6. Notebook 19 dùng T4 cho một lượt MC-OCR, E4, test_seen và test_unseen. Chỉ dùng lại các bảng v1.0. Tiếp tục từ từng ảnh đã lưu khi ngắt.
 
 ---
 
@@ -549,6 +550,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 10.1 Donut v1.1 | Kết quả âm (negative result), không khóa | 21/12/2026 | 24 cấu hình val, tốt nhất trùng v1.0. Hủy Phần 2, không tạo thẻ hoặc chạy test mới. |
 | 10.2 Chuẩn bị gán nhãn | Đã xong đợt 1 | 21/12/2026 | Phiếu có 664 ảnh, đã xử lý 300 dòng đầu theo đợt. |
 | 10.3 Dữ liệu mới và Donut v2.1 | Chờ chốt 17h và thử T4 | 21/12/2026 | `17_v21.ipynb` xuất phiếu rồi thử huấn luyện. Chạy riêng notebook 18 sau khi kiểm đủ hai tập. |
+| 10.4 Khóa v2.1 | Đã xác nhận G5, chờ T4 | 21/12/2026 | Notebook 19. Chưa có kết quả test v2.1. |
 
 ### 13.2. Quyết định và phát hiện quan trọng (ghi nối tiếp)
 - 06/12/2026: Giảng viên chốt kiến trúc Hình 1 (mục 2). Chấm trước chuẩn hóa nghiệp vụ.
@@ -661,6 +663,10 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 10.3a: Drive còn 1,62 GB theo người chạy. Notebook 17 ô 3 chỉ kiểm kê bằng `python -m src.don_drive --dry-run`. G3 chỉ dọn danh sách đã duyệt với `--xoa --xac-nhan <mã>`. Luôn giữ C v1.0, YOLO best.pt và không dọn v2.1 bằng công cụ này.
 - Khi tiếp tục v2.1, xác minh checkpoint mới nhất trước khi xoay vòng. Giữ trọng số tốt nhất theo mean_macro_f1 trên hai tập val và trọng số mới nhất, chỉ giữ training.pt mới nhất. Lịch sử ở `results/donut_v21_states/` và CSV val. Cần trống 1,2 lần kích thước một checkpoint đầy đủ, mặc định 3 GB trước lần lưu đầu. Chưa dọn Drive hoặc chạy lại huấn luyện.
 
+- 21/12/2026: Huấn luyện Donut v2.1 (tiếp tục từ C v1.0; MC-OCR train 924 + 134–135 ảnh mới ×3; augmentation; lr 2e-5; 8 epoch, mỗi epoch ~9 phút trên T4). Val theo epoch: macro F1 MC-OCR 0,547 → 0,566 (ep6), val mới 0,401 → 0,735 (ep6). Chọn epoch 6 theo trung bình hai val. Sự cố: Drive đầy vì checkpoint đã xóa vẫn nằm trong Thùng rác; xử lý bằng dọn thùng rác thủ công và chạy --resume.
+- 21/12/2026: Người làm chính khóa `models/donut_v21/epoch_06_dc2e35907de14383982a10a0ddf22c66`, chiều dài 191, giải mã tham lam (greedy). Bản khóa trong repo ghi SHA-256 từ Drive và môi trường bắt buộc. Notebook 19 đối chiếu lại trước khi chạy. Không thay đổi v1.0.
+- Đã kiểm chứng gt_moi_v1 đủ 320 trường (41 ảnh đã thấy, 39 chưa thấy). 00004583.jpg nằm trong 135 ảnh train lúc học, không có trong val hay test. Notebook 19 lưu bản lọc riêng ở data/moi/loc_104 (134/25/41/39), giữ hồ sơ gốc để xác minh. Ảnh đã ảnh hưởng quá trình học và không thể gỡ khỏi trọng số. Theo SELLER train mới, chỉ Long Châu có 1 ảnh, năm cửa hàng E4 khác không xuất hiện. Sau khi có biên bản hoàn tất 10.4, dọn checkpoint chỉ gọi Drive API trên mã tệp đã đối chiếu trước và sau khi chuyển vào Thùng rác.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|
@@ -671,7 +677,20 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | B | test gt_v1 | 0,2389 | 0,2356 | 0,2345 | 0/101 | 1658 (T4) |
 | C | test gt_v1 | 0,2115 | 0,5482 | 0,5287 | 9/101 | 986 (T4) |
 
-Các dòng val trong bảng dùng gt_v0. Trên gt_v1, macro F1/CER lần lượt là A 0,1716/0,4475, B 0,2363/0,2504 và C v2 0,5408/0,1836. EM và Receipt Acc để trống vì tệp `val_so_sanh_ABC_v0_v1.csv` không có trong repo.
+**Donut v2.1 trên hai tập val** · Số liệu từ results/donut_v21_val_epochs.csv. Thời gian chỉ tính huấn luyện. Vòng 6 có trung bình F1 cao nhất.
+
+| Vòng | Mất mát | F1 MC-OCR | F1 mới | Trung bình F1 | CER MC-OCR | CER mới | Giây |
+|---|---|---|---|---|---|---|---|
+| 1 | 0,6854 | 0,5469 | 0,4012 | 0,4740 | 0,1933 | 0,5785 | 530,3 |
+| 2 | 0,3887 | 0,5545 | 0,4486 | 0,5016 | 0,1866 | 0,6006 | 523,9 |
+| 3 | 0,2935 | 0,5540 | 0,6253 | 0,5897 | 0,1639 | 0,4536 | 521,8 |
+| 4 | 0,2267 | 0,5684 | 0,6797 | 0,6240 | 0,1631 | 0,2936 | 527,8 |
+| 5 | 0,1973 | 0,5541 | 0,7285 | 0,6413 | 0,1842 | 0,2918 | 522,1 |
+| 6 | 0,1759 | 0,5656 | 0,7348 | 0,6502 | 0,1677 | 0,2756 | 522,4 |
+| 7 | 0,1597 | 0,5228 | 0,7304 | 0,6266 | 0,1571 | 0,2756 | 522,2 |
+| 8 | 0,1456 | 0,5680 | 0,7114 | 0,6397 | 0,1994 | 0,2633 | 522,1 |
+
+Các dòng val trong bảng A/B/C đầu mục dùng gt_v0. Trên gt_v1, macro F1/CER lần lượt là A 0,1716/0,4475, B 0,2363/0,2504 và C v2 0,5408/0,1836. EM và Receipt Acc để trống vì tệp `val_so_sanh_ABC_v0_v1.csv` không có trong repo.
 
 Độ trễ test trong bảng là trung bình. Theo bảng khoanh vùng đã lưu, B đạt mAP50 0,8829 và mAP50–95 0,5955.
 

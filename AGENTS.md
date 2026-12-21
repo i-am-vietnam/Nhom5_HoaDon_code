@@ -709,6 +709,8 @@ E4 loại trường không đọc được. Chỉ Long Châu có tên trong trai
 
 Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48 trường đúng tiền nhưng sai chuỗi. C có 5 ảnh lặp với 407 phép sửa ký tự, C21 không còn ảnh lặp theo ngưỡng bốn từ giống nhau liên tiếp. Khớp mềm của ngày và tiền là phân tích phụ, không đổi cách chấm mục 8.
 
+- 10.5b: Đã xuất bảng cấu hình từ hai thẻ Git, khóa và nhật ký. Tổng thời gian chỉ tính train_seconds là 86,6 phút của C và 69,9 phút của C21. Notebook 20 ô 3 chỉ chạy C21 trên val MC-OCR và val mới, lưu từng ảnh.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

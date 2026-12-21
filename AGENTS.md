@@ -390,6 +390,7 @@ Ký hiệu người làm: **[C]** = người làm chính (code), **[H1]**, **[H2
 - 10.2 [C] Lập bảng E4 từ dự đoán cũ. Chuẩn bị 722 ảnh mới, lọc trùng nội bộ bằng A và dHash, sau đó đối chiếu một chiều với 1.155 ảnh MC-OCR chỉ để loại trùng. Không suy luận hay chấm lại test. Xuất gợi ý A/B/C v1.0 và bảng gán nhãn theo cụm cửa hàng. Dừng G4, chưa chia tập.
 - 10.3 [C] Trước 17h ngày 21/12 chỉ thử trong data/moi/thu_nghiem. Sau chốt, chia theo cửa hàng và dHash, xuất phiếu kiểm độc lập. Chỉ đo v1.0 một lần bằng dự đoán đã lưu sau khi có gt_moi_v1. Thử 20 ảnh rồi dừng G2. Chỉ người làm chính chạy Donut v2.1 đầy đủ. Chọn theo trung bình macro F1 hai tập val. Chưa chạy test v2.1.
 - 10.4 [C] Đã xác nhận khóa v2.1 vòng 6. Notebook 19 dùng T4 cho một lượt MC-OCR, E4, test_seen và test_unseen. Chỉ dùng lại các bảng v1.0. Tiếp tục từ từng ảnh đã lưu khi ngắt.
+- 10.5 [C] Phân tích C và C21 từ dự đoán đã lưu. Chỉ so sánh luật ngày, tiền và cờ ở bước nghiệp vụ trên hai tập val. Dừng sau 2c trước khi khóa v2.2.
 
 ---
 
@@ -550,7 +551,7 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 10.1 Donut v1.1 | Kết quả âm (negative result), không khóa | 21/12/2026 | 24 cấu hình val, tốt nhất trùng v1.0. Hủy Phần 2, không tạo thẻ hoặc chạy test mới. |
 | 10.2 Chuẩn bị gán nhãn | Đã xong đợt 1 | 21/12/2026 | Phiếu có 664 ảnh, đã xử lý 300 dòng đầu theo đợt. |
 | 10.3 Dữ liệu mới và Donut v2.1 | Chờ chốt 17h và thử T4 | 21/12/2026 | `17_v21.ipynb` xuất phiếu rồi thử huấn luyện. Chạy riêng notebook 18 sau khi kiểm đủ hai tập. |
-| 10.4 Khóa v2.1 | Đã xác nhận G5, chờ T4 | 21/12/2026 | Notebook 19. Chưa có kết quả test v2.1. |
+| 10.4 Khóa v2.1 | Đã xong | 21/12/2026 | Đã kiểm tra biên bản hoàn tất và bảng kết quả notebook 19. |
 
 ### 13.2. Quyết định và phát hiện quan trọng (ghi nối tiếp)
 - 06/12/2026: Giảng viên chốt kiến trúc Hình 1 (mục 2). Chấm trước chuẩn hóa nghiệp vụ.
@@ -666,6 +667,47 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 21/12/2026: Huấn luyện Donut v2.1 (tiếp tục từ C v1.0; MC-OCR train 924 + 134–135 ảnh mới ×3; augmentation; lr 2e-5; 8 epoch, mỗi epoch ~9 phút trên T4). Val theo epoch: macro F1 MC-OCR 0,547 → 0,566 (ep6), val mới 0,401 → 0,735 (ep6). Chọn epoch 6 theo trung bình hai val. Sự cố: Drive đầy vì checkpoint đã xóa vẫn nằm trong Thùng rác; xử lý bằng dọn thùng rác thủ công và chạy --resume.
 - 21/12/2026: Người làm chính khóa `models/donut_v21/epoch_06_dc2e35907de14383982a10a0ddf22c66`, chiều dài 191, giải mã tham lam (greedy). Bản khóa trong repo ghi SHA-256 từ Drive và môi trường bắt buộc. Notebook 19 đối chiếu lại trước khi chạy. Không thay đổi v1.0.
 - Đã kiểm chứng gt_moi_v1 đủ 320 trường (41 ảnh đã thấy, 39 chưa thấy). 00004583.jpg nằm trong 135 ảnh train lúc học, không có trong val hay test. Notebook 19 lưu bản lọc riêng ở data/moi/loc_104 (134/25/41/39), giữ hồ sơ gốc để xác minh. Ảnh đã ảnh hưởng quá trình học và không thể gỡ khỏi trọng số. Theo SELLER train mới, chỉ Long Châu có 1 ảnh, năm cửa hàng E4 khác không xuất hiện. Sau khi có biên bản hoàn tất 10.4, dọn checkpoint chỉ gọi Drive API trên mã tệp đã đối chiếu trước và sau khi chuyển vào Thùng rác.
+
+#### 10.5a — Kết quả kiểm thử v2.1 ngày 21/12/2026
+
+Ảnh 00004583.jpg lỡ nằm trong train v2.1, không huấn luyện lại. hd3 E4 (Long Châu) cùng chuỗi với một ảnh train nhưng khác hóa đơn (25/08/2026, 54.000 so với 29/11/2026, 507.250), không rò rỉ hóa đơn này. Theo nhóm, trong 240 ảnh mới chỉ có một cặp trùng ngày-giờ và tiền.
+
+Nguồn kết quả từ `results/bang_tong_hop_buoi2.md`.
+A, B, C dùng v1.0. C21 dùng Donut v2.1 vòng 6. F1 và CER chấm trước chuẩn hóa.
+
+| Tập | Mô hình | Macro F1 | CER | Đúng ngày (%) | Đúng tiền (%) | Đúng cả phiếu | ms/ảnh |
+|---|---|---:|---:|---:|---:|---:|---:|
+| MC-OCR (115) | A | 0,1679 | 0,4621 | 64,1 | 68,2 | 0/101 | 3426 |
+| MC-OCR (115) | B | 0,2356 | 0,2389 | 58,3 | 88,8 | 0/101 | 1658 |
+| MC-OCR (115) | C | 0,5482 | 0,2115 | 84,5 | 85,0 | 9/101 | 986 |
+| MC-OCR (115) | C21 | 0,5742 | 0,1718 | 87,4 | 88,8 | 8/101 | 908 |
+| Đã thấy (41) | A | 0,0488 | 0,7851 | 97,4 | 73,2 | — | — |
+| Đã thấy (41) | B | 0,0586 | 0,7515 | 13,2 | 41,5 | — | — |
+| Đã thấy (41) | C | 0,1009 | 0,8288 | 10,5 | 34,1 | — | — |
+| Đã thấy (41) | C21 | 0,9634 | 0,0043 | 100,0 | 97,6 | — | — |
+| Chưa thấy (39) | A | 0,0816 | 0,6761 | 84,2 | 71,1 | — | — |
+| Chưa thấy (39) | B | 0,0901 | 0,7290 | 44,7 | 23,7 | — | — |
+| Chưa thấy (39) | C | 0,0457 | 0,7984 | 0,0 | 55,3 | — | — |
+| Chưa thấy (39) | C21 | 0,2009 | 0,5230 | 55,3 | 65,8 | — | — |
+
+A chạy CPU, B và hai bản Donut chạy T4. Ngày và tiền tính trên nhãn chuẩn hóa được.
+
+**E4 · 6 hóa đơn × 5 điều kiện**
+
+| Mô hình | CER cửa hàng | CER địa chỉ | Đúng ngày (%) | Đúng tiền (%) |
+|---|---:|---:|---:|---:|
+| A | 0,6490 | 0,9185 | 33,3 | 16,7 |
+| B | 0,8587 | 0,7576 | 0,0 | 6,7 |
+| C | 0,8565 | 0,9773 | 0,0 | 6,7 |
+| C21 | 0,8720 | 0,8788 | 6,7 | 20,0 |
+
+C21 đúng ngày / tiền (%) theo điều kiện E4
+
+rõ 16,7/33,3 · nghiêng 16,7/33,3 · bóng 0,0/16,7 · lóa 0,0/0,0 · nhàu 0,0/16,7
+
+E4 loại trường không đọc được. Chỉ Long Châu có tên trong train mới. V2.1 đã học cả một ảnh báo cáo két tiền, ảnh này không có trong val hoặc test.
+
+Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48 trường đúng tiền nhưng sai chuỗi. C có 5 ảnh lặp với 407 phép sửa ký tự, C21 không còn ảnh lặp theo ngưỡng bốn từ giống nhau liên tiếp. Khớp mềm của ngày và tiền là phân tích phụ, không đổi cách chấm mục 8.
 
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |

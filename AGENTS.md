@@ -711,6 +711,8 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 
 - 10.5b: Đã xuất bảng cấu hình từ hai thẻ Git, khóa và nhật ký. Tổng thời gian chỉ tính train_seconds là 86,6 phút của C và 69,9 phút của C21. Notebook 20 ô 3 chỉ chạy C21 trên val MC-OCR và val mới, lưu từng ảnh.
 
+- 10.5c: R0–R4 chỉ chọn bằng trung bình bốn tỷ lệ đúng trên hai tập val, mỗi tỷ lệ cùng trọng số. Nếu bằng điểm, ưu tiên luật đứng trước. Cờ chỉ đánh giá ngày và tiền cuối cùng. Ngày thiếu mà nguồn được luật xét có chuỗi không chuẩn hóa được thì báo thêm ngày không hợp lệ. Tỷ lệ ảnh lấy trên toàn tập. Độ chính xác và độ bao phủ lấy trên các trường chuẩn hóa được của nhãn, gộp cờ đếm mỗi cặp ảnh và trường một lần. Cột trống là mẫu số bằng không. Dừng sau 2c.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

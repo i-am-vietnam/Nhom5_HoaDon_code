@@ -388,6 +388,7 @@ Ký hiệu người làm: **[C]** = người làm chính (code), **[H1]**, **[H2
 - 10.1 [C] E4 dùng chung ảnh tiền xử lý cho A/B/C và C11 sau khóa. Chấm ngày, tiền sau chuẩn hóa, CER và khớp mềm tên/địa chỉ, loại từng trường không đọc được. Không dùng E4 để chọn cấu hình.
 - 10.1 [C, H1] Chạy E0, minh họa 5 cặp từ dự đoán đã lưu, kiểm chéo 30 cặp bằng bảng tính riêng.
 - 10.2 [C] Lập bảng E4 từ dự đoán cũ. Chuẩn bị 722 ảnh mới, lọc trùng nội bộ bằng A và dHash, sau đó đối chiếu một chiều với 1.155 ảnh MC-OCR chỉ để loại trùng. Không suy luận hay chấm lại test. Xuất gợi ý A/B/C v1.0 và bảng gán nhãn theo cụm cửa hàng. Dừng G4, chưa chia tập.
+- 10.3 [C] Trước 17h ngày 21/12 chỉ thử trong data/moi/thu_nghiem. Sau chốt, chia theo cửa hàng và dHash, đo v1.0 một lần bằng dự đoán mới đã lưu. Thử 20 ảnh rồi dừng G2. Chỉ người làm chính chạy Donut v2.1 đầy đủ. Chọn theo trung bình macro F1 hai tập val. Chưa chạy test v2.1.
 
 ---
 
@@ -546,7 +547,8 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 | 8 Phân tích E2/E3/lỗi | Hoàn tất | 12/12/2026 | H1 đã duyệt 500/500 dòng v2. Đã hậu kiểm 34/34 dòng và chốt tần suất lỗi cuối tại `results/tan_suat_loi.csv`. |
 | 9 Báo cáo, slide | Chưa làm | | |
 | 10.1 Donut v1.1 | Kết quả âm (negative result), không khóa | 21/12/2026 | 24 cấu hình val, tốt nhất trùng v1.0. Hủy Phần 2, không tạo thẻ hoặc chạy test mới. |
-| 10.2 Chuẩn bị gán nhãn | Chờ Colab | 21/12/2026 | Đã lập bảng E4 và thử tiền xử lý trên máy. Chạy `16_gan_nhan_moi.ipynb` để lọc đầy đủ và xuất phiếu. |
+| 10.2 Chuẩn bị gán nhãn | Đã xong đợt 1 | 21/12/2026 | Phiếu có 664 ảnh, đã xử lý 300 dòng đầu theo đợt. |
+| 10.3 Dữ liệu mới và Donut v2.1 | Chờ chốt 17h và thử T4 | 21/12/2026 | `17_v21.ipynb` mặc định tắt huấn luyện đầy đủ. |
 
 ### 13.2. Quyết định và phát hiện quan trọng (ghi nối tiếp)
 - 06/12/2026: Giảng viên chốt kiến trúc Hình 1 (mục 2). Chấm trước chuẩn hóa nghiệp vụ.
@@ -646,6 +648,10 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 - 21/12/2026: Thử cục bộ chỉ bằng mã băm trên 722 ảnh. Bốn cặp dHash cách 0 đều khác MD5 và khác byte, theo quy tắc vẫn loại 3 ảnh, còn 719. Có 35 cặp cách 1–2 trước gộp, còn 23 cặp đại diện liên quan 28 ảnh cần kiểm tra. Hai ảnh Hako Food đều giữ. Chờ notebook 16 để có số cuối sau A và đối chiếu MC-OCR.
 
 - 21/12/2026: 10.2b thay luật 10.2a sau khi xác nhận ba ảnh AEON và Circle K khác hóa đơn dù dHash cách 0. Chỉ loại khi MD5 trùng (nội bộ dùng kiểm kê, đối chiếu MC-OCR dùng tệp đã tiền xử lý hai phía) hoặc cùng ngày, cùng tiền và CER tên ≤0,3 nội bộ / ≤0,5 so với GT. dHash từ 0 đến 2 nội bộ hoặc 0 đến 6 với MC-OCR chỉ gợi ý kiểm tra nếu thiếu căn cứ loại. Kiểm kê 722 ảnh có 722 MD5 khác nhau, loại 0, giữ 722, nghi trùng 32 ảnh thuộc 39 cặp (14/9/9 theo anh_test_1, anh_test_2, Tien_suu_tam). Chưa xét OCR hoặc chạy đối chiếu MC-OCR. test_moi.py đạt 13/13.
+
+- 21/12/2026: Nhóm gán nhãn đợt 1 xong 300/300 (186 OK, 54 CO_THONG_TIN_CA_NHAN, 51 KHONG_DOC_DUOC, 9 TRUNG). Claude kiểm tra ngẫu nhiên 5 ảnh OK: nhãn khớp ảnh. KHONG_DOC_DUOC tập trung ở anh_test (ảnh bị che sọc dọc).
+- 21/12/2026: 10.3 xem trước 240 dòng đủ điều kiện. G57 lưu kiểu ngày Excel, đọc theo định dạng tiếng Việt của ô. So tỷ số RapidFuzz trên 12 ký tự đầu đã làm sạch. Khối dHash ≤2 nối chuỗi lớn với cửa hàng khác được đưa vào train cùng toàn bộ cửa hàng nhỏ liên quan. Đếm tạm train/val/test_seen/test_unseen = 135/25/41/39, số cụm tương ứng 30/11/4/33. Không ghi tập chính thức hoặc chấm v1.0 trước 17h.
+- 21/12/2026: Trên 135 ảnh train tạm, tokenizer v2 có 4/8.455 token chưa biết (0,0473%). Đã kiểm tra tăng cường và mã hóa thật trên 15 ảnh MC-OCR train + 5 ảnh mới chuỗi lớn. Chưa chạy cập nhật trọng số trên T4 vì không kết nối được Colab. Sau 17h chạy lại notebook 17 từ đầu với mốc 17:00 giờ Việt Nam. Lượt đầy đủ lưu riêng từng epoch và trạng thái tối ưu, cần dự trù khoảng 2,43 GB/epoch. Không ghi đè v1.0.
 
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |

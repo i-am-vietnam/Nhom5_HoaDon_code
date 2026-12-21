@@ -50,9 +50,9 @@ def evaluate_rule(rule, datasets, today):
     return row, cases
 
 
-def flag_stats(cases, rule, today):
+def flag_stats(cases, rule, today, *, splits=("val", "val_moi", "chung")):
     """Tỷ lệ ảnh dùng mọi ảnh. P/R đếm từng (ảnh, trường) có nhãn chuẩn hóa được."""
-    for split in ("val", "val_moi", "chung"):
+    for split in splits:
         rows = [(gt, out) for s, gt, out in cases if s == split or split == "chung"]
         for name in (*FLAGS, "gop"):
             active = FLAGS if name == "gop" else {name: FLAGS[name]}

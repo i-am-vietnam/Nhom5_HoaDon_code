@@ -1,0 +1,47 @@
+{
+  "tag": "v2.2",
+  "rule": "R3",
+  "source_commit": "b8d9d34",
+  "selection": "mean(val_date_pct, val_money_pct, val_moi_date_pct, val_moi_money_pct), ties R0..R4",
+  "raw": "C21",
+  "methods": [
+    "A",
+    "B",
+    "C21"
+  ],
+  "flags": [
+    "tien_qua_nho",
+    "tien_lech",
+    "ngay_khong_hop_le",
+    "ngay_tuong_lai",
+    "ngay_lech",
+    "thieu_ngay",
+    "thieu_tien"
+  ],
+  "timezone": "Asia/Ho_Chi_Minh",
+  "code_sha256": {
+    "src/v22_rules.py": "8d3c07bfedcfdf6bfdfd5e4c2b97f812faa98a963f064055c3e0c26e79df5266",
+    "src/normalize_business.py": "1b955e86f38191ece4c8cd0b8649294edd95d6accfad55282772e2a5cd96a612",
+    "logs/test_lock_v2.1.json": "b97232b0e7134b8aabd2890212676990dc71f2063801c7fe2e33106b5315d9d2"
+  },
+  "sha256": {
+    "preds/C21_moi_test_unseen.jsonl": "fb572510b6753ce28f225d229808c4d8ce1533237b638acbaebc70af0ad0bd0c",
+    "preds/C21_moi_test_seen.jsonl": "37126305563634681ceec25762324ffe8029de8f2cc9b4c1c568e8a7f2517e16",
+    "preds/C21_e4.jsonl": "27209572ad4c9ebe111329af3426fba4d8f4d5517ede7373cd8d5c37aee75605",
+    "preds/C21_test.jsonl": "be2c618bd6e7952077b9d11d73016c03be18e95c04f1693972d0777d8b7ed988",
+    "preds/C_moi.jsonl": "4b87dbb015da8c805c80e89fd6cb063b569755cd3f4c43b4dbd3d377cdf9ca5c",
+    "preds/B_moi.jsonl": "44929b9fce3c092484bcb283d354cd2fed10f447442916753726eb62baad94bb",
+    "preds/A_moi.jsonl": "f5c740e9e2171af8a574f70d80c7b3568445d36be5bbdb8a1a5b7dee086b942e",
+    "preds/C_e4.jsonl": "5badb8f5747e4ce1c87a12adde442a5cbf2a7652154b5f272d3160cfee3eb9e9",
+    "preds/B_e4.jsonl": "f23640c8c00545f1da2983c8488ef48aada1c66c1f89aa915ef03a0c4a7a0156",
+    "preds/A_e4.jsonl": "b78809a71db15ecdedcd46cad066d23752a82ec63f87faf3ea6ff1ec2b9a7039",
+    "preds/C_test.jsonl": "e6ff6d5de772d1624f5c27685bcdb318193d77df83265c81fe11c05c0f37a2e9",
+    "preds/B_test.jsonl": "9bbd1c3678e67000722eb0862b95737801240565be2b8e1e31156c40b2a13374",
+    "preds/A_test.jsonl": "e4184bc6e93303373996c54870f716bb37fd132f03593a5c876187a3bc4c3a07",
+    "results/v22_val_luat.csv": "6e9bdf4c33964436579974d25e53d523d16c0b03ee5543f8c92cc5351f873c9b",
+    "results/v22_val_co.csv": "25b730867a4a8121b951f5904455dc2630b25d95abb52b1a82316740ad9f3d2b",
+    "data/e4/raw/test_image.xlsx": "8d7f8c85afc25d1e35d37ef23d632fb395589841ad488a7753bb1c5ebfef1275",
+    "data/gt/gt_test_v1.jsonl": "131fd42a799434da7d0e03d2d13f8022cf8dea78ba0bb24d49a74db1b3be11a4",
+    "logs/gt_moi_v1.json": "57d5891e8a2ca4e51f1c22704a5626db16f1bf86ddd3afea49c5a965d2e8c79d"
+  }
+}

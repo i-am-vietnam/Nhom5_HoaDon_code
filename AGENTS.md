@@ -715,6 +715,8 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 
 - 21/12/2026: Notebook 20 đã xuất đủ kết quả 10.5a–c trên Drive. Tính lại từ dự đoán val đã lưu khớp hai CSV. Điểm R0/R1/R2/R3/R4 lần lượt là 84,27 / 92,44 / 93,91 / 94,14 / 94,14%. Đề xuất R3 theo thứ tự khi hòa, chưa khóa. R3 đúng ngày và tiền MC-OCR 97/102 và 100/107, val mới 19/19 và 22/25. Cờ gộp báo 45/141 ảnh, trúng 11/33 trường được báo có nhãn chuẩn hóa được, phát hiện 11/15 trường sai. Riêng val mới bỏ sót cả 3 trường tiền sai. Chưa chạy luật trên test.
 
+- 21/12/2026: Người làm chính xác nhận khóa v2.2 với R3 đã chọn trên val. Giữ nguyên bảy cờ và bốn chuỗi thô của C21. Notebook 21 kiểm tra mã băm đầu vào rồi chỉ chấm một lần bằng các dự đoán đã lưu. Ghi biên bản trước khi chấm và giữ bản kết quả trung gian để khôi phục khi ngắt lúc xuất tệp.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

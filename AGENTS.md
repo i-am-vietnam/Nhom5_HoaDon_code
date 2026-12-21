@@ -722,6 +722,9 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 
 - 10.5f: Notebook 22 gọi `src.drive_trash --dry-run`, chỉ đọc danh sách trong phạm vi dự án. Giữ C v1.0, vòng 6 v2.1 và YOLO best.pt. Vòng 8 còn chứa trạng thái để chạy tiếp. Chờ G3 trước mọi thao tác xóa.
 
+- 21/12/2026: Đối chiếu JSON xuất v2.2 với C21 cho 225/225 ảnh, không khác bốn chuỗi thô. Notebook 14 chạy 4 ảnh có nhãn (20 kết quả từ tệp có sẵn) và 2 ảnh mẫu mới (10 kết quả), không lỗi. Không mở Gradio. Kiểm thử cục bộ qua 161/161.
+- Kiểm kê chỉ đọc bằng notebook 22 trên Colab có 8 tệp vòng 7 trong Thùng rác (2.431.818.302 byte), 8 tệp vòng 8 còn trên Drive (2.431.818.301 byte), 4 tệp thử trong data/moi/thu_nghiem/e793bc96f59448d4 (43.689 byte). Chưa xóa gì. Nếu xóa vòng 8 sẽ mất training.pt mới nhất và không thể tiếp tục huấn luyện từ vòng đó.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

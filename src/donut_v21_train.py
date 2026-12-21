@@ -19,7 +19,7 @@ from PIL import Image
 from .build_gt_moi import verify, json_bytes
 from .config import DRIVE_ROOT, SEED
 from .demo import checked, load_lock
-from .donut_checkpoint import readable_weights, require_space, drive_space
+from .donut_checkpoint import readable_weights, drive_space
 from .donut_prepare import target_sequence
 from .donut_train import collate_labels, encoded_labels, matching_training, save_local_training, score_val
 from .donut_v2_val import CHECKPOINT, check_best
@@ -117,31 +117,93 @@ def train_epoch(torch, model, processor, optimizer, scheduler, scaler, keys, lab
     return mean(losses)
 
 
-def completed(project):
-    # Chỉ đọc các thư mục có state.json được ghi cuối cùng.
-    paths = sorted(project.glob("epoch_*_*/state.json"))
-    history = [(p.parent, json.loads(p.read_text(encoding="utf8"))) for p in paths]
+def completed(project, archive=None):
+    # Bản lưu lịch sử và bản cạnh trọng số phải trùng nhau.
+    records = {}
+    for path in project.glob("epoch_*_*/state.json"):
+        records[path.parent] = json.loads(path.read_bytes())
+    if archive:
+        for path in archive.glob("epoch_*_*.json"):
+            folder = project/path.stem
+            state = json.loads(path.read_bytes())
+            if records.setdefault(folder, state) != state:
+                raise ValueError(f"Lịch sử khác checkpoint {folder}.")
+    history = sorted(records.items(), key=lambda pair: pair[1]["epoch"])
     if [s["epoch"] for _, s in history] != list(range(1, len(history)+1)):
         raise ValueError("Chuỗi checkpoint bị thiếu hoặc trùng epoch.")
     return history
 
 
+def require_space(free, previous=None):
+    needed = 3_000_000_000
+    if previous:
+        size = sum(p.stat().st_size for p in previous.iterdir() if p.is_file())
+        needed = math.ceil(size*1.2)
+    if free < needed:
+        raise OSError(f"Drive còn {free/1e9:.2f} GB, cần {needed/1e9:.2f} GB. Chạy don_drive --dry-run.")
+
+
+def check_training(torch, folder, state):
+    readable_weights(folder)
+    payload = matching_training(torch, folder/"training.pt", state)
+    if not payload or not {"optimizer", "scheduler", "scaler"} <= payload.keys():
+        raise ValueError(f"Không đọc được trạng thái để chạy tiếp ở {folder}.")
+
+
+def rotate(torch, root, history, *, just_checked=False):
+    """Lưu lịch sử trước khi thu hồi, kể cả khi tiếp tục từ bản chưa xoay vòng."""
+    if not history:
+        return
+    project = root/"models/donut_v21"
+    if project.resolve() != root.resolve()/"models/donut_v21":
+        raise ValueError("Không xoay vòng qua liên kết thư mục.")
+    archive = root/"results/donut_v21_states"
+    latest, state = history[-1]
+    best, _ = max(history, key=lambda pair: pair[1]["metrics"]["mean_macro_f1"])
+    for folder, info in history:
+        expected = project / f"epoch_{info['epoch']:02}_{info['checkpoint_id']}"
+        if (folder != expected or folder.resolve().parent != project.resolve() or folder.is_symlink()
+                or info["smoke"] or not math.isfinite(info["metrics"]["mean_macro_f1"])):
+            raise ValueError(f"Thư mục không hợp lệ: {folder}")
+        if folder.exists() and any(p.is_symlink() or not p.is_file() for p in folder.iterdir()):
+            raise ValueError(f"Cấu trúc checkpoint lạ: {folder}")
+        marker = folder/"state.json"
+        if folder in (latest, best) or marker.exists():
+            if marker.read_bytes() != json_bytes(info):
+                raise ValueError(f"Không xác minh được {marker}")
+    if not just_checked:
+        check_training(torch, latest, state)
+    if best != latest:
+        readable_weights(best)
+    for folder, info in history:
+        dest = archive/(folder.name+".json")
+        write_new(dest, json_bytes(info))
+        if dest.read_bytes() != json_bytes(info):
+            raise IOError(f"Lỗi lưu lịch sử {dest}")
+    update_metrics(root, history)
+    for folder, _ in history[:-1]:
+        if folder == best:
+            (folder/"training.pt").unlink(missing_ok=True)
+        elif folder.exists():
+            shutil.rmtree(folder)
+
+
 def checkpoint(torch, project, model, processor, optimizer, scheduler, scaler, state):
-    require_space(drive_space(project))
     path = project / f"epoch_{state['epoch']:02}_{state['checkpoint_id']}"
-    path.mkdir()
     with TemporaryDirectory() as tmp:
         stage = Path(tmp)
         model.save_pretrained(stage)
         processor.save_pretrained(stage)
         save_local_training(torch, stage/"training.pt", optimizer, scheduler, scaler, state)
+        require_space(drive_space(project), stage)
+        path.mkdir()
         for src in stage.iterdir():
             if src.is_file():
                 with src.open("rb") as inp, (path/src.name).open("xb") as out:
                     shutil.copyfileobj(inp, out, length=8*1024**2)
                 if src.stat().st_size != (path/src.name).stat().st_size:
                     raise IOError(f"Ghi dở {src.name}. Dùng --resume.")
-    readable_weights(path)
+    check_training(torch, path, state)
     write_new(path/"state.json", json_bytes(state))
     return path
 
@@ -216,13 +278,13 @@ def run(root, full=False, resume=False, trial=None):
         project = base/"thu_nghiem" if not trial else trial
         project = project/("smoke_"+uuid4().hex[:12])
     project.mkdir(parents=True, exist_ok=True)
-    history = completed(project)
+    history = completed(project, root/"results/donut_v21_states" if full else None)
     if history and not resume:
         raise FileExistsError("Đã có checkpoint v2.1, thêm --resume.")
     if any(state["signature"] != signature for _, state in history):
         raise ValueError("Không thể tiếp tục vì dữ liệu đã thay đổi.")
     if full:
-        update_metrics(root, history)
+        rotate(torch, root, history)
     if len(history) == EPOCHS:
         return publish(root, history)
     model, processor, size, length = load_checkpoint(history[-1][0] if history else root/CHECKPOINT)
@@ -254,7 +316,7 @@ def run(root, full=False, resume=False, trial=None):
                 raise ValueError("Mã ảnh không hợp lệ.")
             shutil.copyfile((newer if k in new else source)/k, folder/k)
         for epoch in range(len(history)+1, 2 if smoke else EPOCHS+1):
-            require_space(drive_space(project))
+            require_space(drive_space(project), history[-1][0] if history else None)
             start = perf_counter()
             loss = train_epoch(torch, model, processor, optimizer, scheduler, scaler, keys, labels, folder, epoch)
             torch.cuda.synchronize()
@@ -279,7 +341,7 @@ def run(root, full=False, resume=False, trial=None):
                 write_new(project/"smoke.json", json_bytes(info))
                 print("BAO CAO ước tính phút/epoch chưa gồm val và lưu", estimate)
             else:
-                update_metrics(root, history)
+                rotate(torch, root, history, just_checked=True)
                 write_new(root/f"logs/donut_v21_epoch_{epoch:02}.json", json_bytes(metrics))
     if full:
         publish(root, history)

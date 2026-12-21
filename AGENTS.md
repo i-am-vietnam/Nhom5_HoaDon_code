@@ -658,6 +658,9 @@ Nguyên tắc: người hỗ trợ làm việc trên **Google Sheets / Word / �
 
 - Xem trước trong bộ nhớ với phiếu đợt 1 có 80 ảnh kiểm thử, mỗi người nhận 20 ảnh, không ai kiểm ảnh mình đã gán. Số chính thức phụ thuộc phiếu chốt lúc 17h.
 
+- 10.3a: Drive còn 1,62 GB theo người chạy. Notebook 17 ô 3 chỉ kiểm kê bằng `python -m src.don_drive --dry-run`. G3 chỉ dọn danh sách đã duyệt với `--xoa --xac-nhan <mã>`. Luôn giữ C v1.0, YOLO best.pt và không dọn v2.1 bằng công cụ này.
+- Khi tiếp tục v2.1, xác minh checkpoint mới nhất trước khi xoay vòng. Giữ trọng số tốt nhất theo mean_macro_f1 trên hai tập val và trọng số mới nhất, chỉ giữ training.pt mới nhất. Lịch sử ở `results/donut_v21_states/` và CSV val. Cần trống 1,2 lần kích thước một checkpoint đầy đủ, mặc định 3 GB trước lần lưu đầu. Chưa dọn Drive hoặc chạy lại huấn luyện.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

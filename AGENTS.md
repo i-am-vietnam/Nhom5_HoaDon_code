@@ -737,6 +737,9 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 | TIMESTAMP | 6 | 0 | 0 |
 | TOTAL_COST | 6 | 0 | 0 |
 
+- 22/12/2026: Bắt đầu v2.3 (đợt 2 + độ phân giải cao hơn + augmentation mạnh hơn), tiếp tục từ v2.1 epoch 6. Đây là lần thứ ba dùng cùng các tập test (sau v2.1, v2.2); mọi lựa chọn trên val, báo cáo đủ mọi phiên bản.
+- 10.6a: Đối chiếu SHA-256 bản phiếu cục bộ với logs/gt_moi.json đã khóa. Đợt 2 đủ 364 mã trong kiểm kê ZIP, 364 liên kết, Thành/Hậu/Trà/Ly mỗi người 91 ảnh trước loại trừ. Thử xuất trong bộ nhớ với C21 giả lập. Notebook 23a chạy C21 vòng 6 trên T4 và lưu từng ảnh. Chỉ dùng nhãn đã chốt để lọc, không suy luận trên val/test. So toàn bộ tên SELLER đã làm sạch bằng RapidFuzz ratio ≥ 85, dùng gợi ý C21 rồi A theo từng ô và dHash gốc như 10.3. Một ảnh có thể mang nhiều lý do, tổng loại chỉ đếm một lần. Chờ BAO CAO và G4 trước 10.6b. Mốc mặc định 12:30 giờ Việt Nam ngày 22/12/2026.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

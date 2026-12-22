@@ -1,0 +1,150 @@
+import csv
+from io import BytesIO
+import json
+from pathlib import Path
+import random
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from openpyxl import Workbook
+from PIL import Image
+
+from src import build_dot2 as b, donut_v23_train as train
+from src.augment_v23 import augment
+from src.drive_trash import remove_checkpoint
+
+
+def row(key, name=None, address=None, day=None, money=None):
+    return dict(image_id=key, fields=dict(zip(b.FIELDS, (name, address, day, money))))
+
+
+class Dot2(unittest.TestCase):
+    def test_human_only_and_first_exclusions(self):
+        book = Workbook()
+        sheet = book.active
+        sheet.title = "gan_nhan"
+        sheet.append(b.COLUMNS)
+        for key, status, reason in [("a", "OK", None), ("b", "CO_THONG_TIN_CA_NHAN", None),
+                                    ("c", "OK", "TRUNG_VAL_TEST"), ("d", None, None), ("e", "OK", None)]:
+            values = dict(image_id=key, SELLER="  Co\u0302ng  ty ", ADDRESS="0987654321",
+                          goi_y_C21_SELLER="Tên sai", trang_thai=status, loai_tru=reason)
+            if key == "b":
+                values.update(goi_y_C21_SELLER="Công ty", goi_y_C21_ADDRESS="0987654321")
+            sheet.append([values.get(f) for f in b.COLUMNS])
+        data = BytesIO()
+        book.save(data)
+        records, warnings, _ = b.read_sheet(data.getvalue(), set("abcde"), {"e": ["TRUNG_VAL_TEST"]})
+        self.assertEqual(set(records), {"a", "b"})
+        self.assertEqual(records["a"]["fields"]["SELLER"], "Công ty")
+        self.assertEqual(warnings["trung_C21_ca_4"], ["b"])
+        self.assertEqual(warnings["nghi_dien_thoai_ADDRESS"], ["a", "b"])
+        self.assertEqual(warnings["TIMESTAMP_khong_so"], ["a", "b"])
+
+    def test_exceptions_and_date_only_with_money(self):
+        groups = {"e4": {b.LONG_CHAU: row(b.LONG_CHAU, "Long Châu", "12 Hà Nội", "2024-02-09", 123450),
+                         "hd2": row("hd2", "KOHNAN", "18 Nguyễn Huệ", "2026-11-25", 2000)},
+                  "test_unseen": {"u": row("u", "Công Ty TNHH", "11 Lê Lợi")},
+                  "test_seen": {"s": row("s", "M", None, "21.11.26", "10.000")},
+                  "mc_val": {"m": row("m", None, None, "10/10/2020", "11,500")}}
+        records = {
+            "a": row("a", "Long Châu", "12 Hà Nội", "09/02/24", "123.451"),
+            "b": row("b", "Khác", None, "Ngày 9 tháng 2 năm 2024", "123.450đ"),
+            "c": row("c", None, " 11, LÊ LỢI!"),
+            "d": row("d", "Co\u0302ng ty TNHH.", None, "21/11/2026", "10000"),
+            "e": row("e", None, "18 Nguyễn Huệ"),
+            "f": row("f", "M", None, "2020-10-10", "11.500"),
+            "g": row("g"),
+        }
+        kept, pairs, counts, near = b.filter_records(records, groups)
+        self.assertEqual(set(kept), {"a", "g"})
+        self.assertEqual(b.shop_counts(kept)["Long Châu"], 1)
+        self.assertEqual(counts, {"CUA_HANG_TEST_UNSEEN": 2, "CUA_HANG_E4": 1, "TRUNG_NGAY_TIEN": 3})
+        self.assertIn(("b", "e4", b.LONG_CHAU, "TRUNG_NGAY_TIEN", "TIMESTAMP+TOTAL_COST", ""), pairs)
+        self.assertFalse(any(x[3] == b.LONG_CHAU for x in near))
+
+    def test_boundary_and_nearest(self):
+        groups = {"test_unseen": {"u": row("u", "a"*20)}}
+        records = {str(i): row(str(i), "a"*i+"b"*(20-i)) for i in range(20)}
+        kept, _, counts, near = b.filter_records(records, groups)
+        self.assertEqual(counts["CUA_HANG_TEST_UNSEEN"], 3)
+        self.assertNotIn("17", kept)
+        self.assertEqual([item[1] for item in near], list(map(str, range(16, 6, -1))))
+
+    def test_smoke_and_decision(self):
+        mc, new = range(924), range(924, 1100)
+        self.assertEqual(len(set(train.samples(mc, new, True))), 20)
+        self.assertEqual(len(train.samples(mc, new, False)), 924+2*176)
+        hi, low = train.SIZES
+        a = dict(size=hi, oom=False, minutes=35)
+        b2 = dict(size=low, oom=False, minutes=25)
+        self.assertEqual(train.choose([b2, a]), a)
+        self.assertEqual(train.choose([dict(a, minutes=35.01), b2]), b2)
+        self.assertIsNone(train.choose([dict(size=hi, oom=True)]))
+        self.assertEqual(train.choose([dict(size=hi, oom=True), a, b2]), a)
+
+    def test_aug_and_metrics(self):
+        image = Image.new("RGB", (110, 160), "white")
+        for i in range(30):
+            sample = augment(image, random.Random(i))
+            self.assertEqual(sample.size, image.size)
+            self.assertEqual(sample.tobytes(), augment(image, random.Random(i)).tobytes())
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/"results").mkdir()
+            history = [(None, dict(metrics=dict(epoch=1, mean_macro_f1=.4)))]
+            train.update_metrics(root, history)
+            train.update_metrics(root, history)
+            with (root/train.CSV).open(encoding="utf-8-sig") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[0]["mean_macro_f1"], "0.6502")
+            self.assertEqual(rows[1]["version"], "v2.3")
+
+    def test_strict_delete_stops_before_unverified_file(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root/"logs").mkdir()
+            (root/"logs/test_v2.1_done.json").write_text(json.dumps(dict.fromkeys(
+                ["test", "e4", "moi_test_seen", "moi_test_unseen"])))
+            path = root/"training.pt"
+            path.write_bytes(b"saved")
+            with (patch("src.drive_trash.MOUNT", root), patch("src.drive_trash.service_files"),
+                  patch("src.drive_trash.identify", side_effect=ValueError)):
+                with self.assertRaises(ValueError):
+                    remove_checkpoint(root, path, strict=True)
+            self.assertTrue(path.exists())
+
+    def test_rotation_only_v23(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            history = []
+            for epoch, score in enumerate((.7, .5, .6), 1):
+                folder = root/train.PROJECT/f"epoch_{epoch:02}_abc"
+                folder.mkdir(parents=True)
+                state = dict(epoch=epoch, checkpoint_id="abc", smoke=False,
+                             metrics=dict(epoch=epoch, mean_macro_f1=score))
+                (folder/"state.json").write_bytes(train.json_bytes(state))
+                (folder/"training.pt").write_bytes(b"optimizer")
+                history.append((folder, state))
+            with patch.object(train, "readable_weights"), patch.object(train, "remove_checkpoint") as remove:
+                train.rotate(None, root, history, just_checked=True)
+                self.assertEqual(remove.call_count, 2)
+                self.assertEqual(remove.call_args_list[0].args, (root, history[0][0]/"training.pt"))
+                self.assertEqual(remove.call_args_list[1].args, (root, history[1][0]))
+                self.assertTrue(all(c.kwargs["strict"] for c in remove.call_args_list))
+                (history[1][0]/"unrelated.txt").write_text("keep")
+                with self.assertRaises(ValueError):
+                    train.rotate(None, root, history, just_checked=True)
+                self.assertEqual(remove.call_count, 2)
+
+    def test_probe_reports_oom_and_retries(self):
+        from unittest.mock import Mock
+        torch = Mock()
+        torch.cuda.max_memory_allocated.return_value = 1234
+        with TemporaryDirectory() as tmp, patch.object(train, "fit", side_effect=[
+                RuntimeError("CUDA out of memory"), dict(minutes=32), dict(minutes=19)]):
+            result = train.probe(torch, Path(tmp), {}, [None, "signature"])
+            self.assertEqual(result["choice"]["size"], (1920, 1440))
+            self.assertTrue(result["choice"]["gradient_checkpointing"])
+            self.assertTrue(result["trials"][0]["oom"])

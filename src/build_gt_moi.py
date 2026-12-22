@@ -44,10 +44,10 @@ def sheet_id(files):
             raise FileNotFoundError("Không tìm thấy đúng mã phiếu gan_nhan_moi.xlsx trên Drive.")
 
 
-def fetch_sheet(service, cutoff=None):
+def fetch_sheet(service, cutoff=None, *, file_id=None):
     """Nếu phiếu tiếp tục thay đổi sau giờ chốt, lấy đúng phiên bản Drive trước mốc."""
     files = service.files()
-    file_id = sheet_id(files)
+    file_id = file_id or sheet_id(files)
     info = files.get(fileId=file_id, fields="modifiedTime,headRevisionId").execute()
     revision = info["headRevisionId"]
     if cutoff and datetime.fromisoformat(info["modifiedTime"].replace("Z", "+00:00")) > cutoff:

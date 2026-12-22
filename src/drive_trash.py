@@ -55,13 +55,15 @@ def purge(api, records):
             raise ValueError("Chưa xác nhận được tệp trong Thùng rác.")
 
 
-def remove_checkpoint(root, path):
+def remove_checkpoint(root, path, *, strict=False):
     """Chỉ gọi từ danh sách đã duyệt hoặc cơ chế xoay vòng, không xóa thư mục bằng API."""
     root = root.resolve()
     if path.is_symlink() or not path.resolve().is_relative_to(root):
         raise ValueError("Đường dẫn không hợp lệ.")
     records = []
-    if root == MOUNT and (root/"logs/test_v2.1_done.json").is_file():
+    if strict and root != MOUNT and not root.is_relative_to("/kaggle/working"):
+        raise ValueError("Chỉ xoay vòng trên Drive hoặc bản làm việc Kaggle.")
+    if root == MOUNT and (strict or (root/"logs/test_v2.1_done.json").is_file()):
         try:
             done = json.loads((root/"logs/test_v2.1_done.json").read_bytes())
             if set(done) != {"test", "e4", "moi_test_seen", "moi_test_unseen"}:
@@ -71,6 +73,8 @@ def remove_checkpoint(root, path):
             paths = list(path.rglob("*")) if path.is_dir() else [path]
             records = [identify(api, p, cache) for p in paths if p.is_file() and not p.is_symlink()]
         except Exception:
+            if strict:
+                raise
             print(WARNING, flush=True)
     if path.is_dir():
         shutil.rmtree(path)
@@ -80,6 +84,8 @@ def remove_checkpoint(root, path):
         try:
             purge(api, records)
         except Exception:
+            if strict:
+                raise
             print(WARNING, flush=True)
 
 

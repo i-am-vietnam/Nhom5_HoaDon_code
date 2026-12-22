@@ -19,11 +19,11 @@ from .augment_v23 import augment, examples
 from .build_dot2 import LOG, TRAIN, AUDIT
 from .build_gt_moi import json_bytes, verify
 from .config import DRIVE_ROOT, SEED
-from .donut_checkpoint import drive_space, readable_weights
+from .donut_checkpoint import readable_weights
 from .donut_prepare import target_sequence
 from .donut_train import collate_labels, encoded_labels, is_oom, matching_training, score_val
 from .donut_v21_train import BATCH, checkpoint, check_training, completed, require_space, token_check
-from .drive_trash import remove_checkpoint
+from .drive_trash import account_space as drive_space, remove_checkpoint
 from .evaluate import load_jsonl
 from .method_c_donut import load_checkpoint
 from .prepare_data import write_new
@@ -164,7 +164,7 @@ def rotate(torch, root, history, *, just_checked=False):
                                    for p in folder.iterdir()):
             raise ValueError(f"Cấu trúc checkpoint lạ: {folder}")
         marker = folder/"state.json"
-        if folder in (latest, best) or folder.exists():
+        if folder in (latest, best) or (folder.exists() and any(folder.iterdir())):
             if marker.read_bytes() != json_bytes(info):
                 raise ValueError(f"Không xác minh được {marker}")
     if not just_checked:
@@ -177,11 +177,13 @@ def rotate(torch, root, history, *, just_checked=False):
         if dest.read_bytes() != json_bytes(info):
             raise IOError(f"Lỗi lưu lịch sử {dest}")
     update_metrics(root, history)
+    for _, info in history:
+        publish(root/f"logs/donut_v23_epoch_{info['epoch']:02}.json", json_bytes(info["metrics"]))
     for folder, _ in history[:-1]:
         if folder == best:
             if (folder/"training.pt").is_file():
                 remove_checkpoint(root, folder/"training.pt", strict=True)
-        elif folder.exists():
+        elif folder.exists() and any(folder.iterdir()):
             remove_checkpoint(root, folder, strict=True)
 
 
@@ -210,6 +212,8 @@ def fit(torch, root, lock, data, size, use_gc, smoke, history):
         scheduler.load_state_dict(payload["scheduler"])
         scaler.load_state_dict(payload["scaler"])
         del payload
+        print(f"Đã nạp trọng số và trạng thái tối ưu vòng {state['epoch']}. Tiếp tục vòng {state['epoch']+1}.",
+              flush=True)
     with TemporaryDirectory() as temp:
         folder = Path(temp)
         for key in sorted(set(keys)):
@@ -244,11 +248,11 @@ def fit(torch, root, lock, data, size, use_gc, smoke, history):
             metrics["mean_macro_f1"] = mean([metrics["mc_macro_f1"], metrics["moi_macro_f1"]])
             state = dict(epoch=epoch, checkpoint_id=uuid4().hex, size=list(size), max_length=length,
                          signature=signature, metrics=metrics, smoke=False, gradient_checkpointing=use_gc)
-            path = checkpoint(torch, root/PROJECT, model, processor, optimizer, scheduler, scaler, state)
+            path = checkpoint(torch, root/PROJECT, model, processor, optimizer, scheduler, scaler, state,
+                              space_available=lambda: drive_space(root))
             history.append((path, state))
             print("BAO CAO", path, metrics, flush=True)
             rotate(torch, root, history, just_checked=True)
-            publish(root/f"logs/donut_v23_epoch_{epoch:02}.json", json_bytes(metrics))
 
 
 def probe(torch, root, lock, data):
@@ -321,6 +325,8 @@ def run(root, full=False, resume=False):
     history = completed(project, root/ARCHIVE)
     if history and not resume:
         raise FileExistsError("Đã có vòng hoàn tất, bật RESUME.")
+    if resume and not history:
+        raise FileNotFoundError("Không tìm thấy vòng đã lưu. Không bắt đầu lại khi dùng --resume.")
     if not history:
         check_space(root)
     for _, state in history:

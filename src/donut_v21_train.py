@@ -190,14 +190,14 @@ def rotate(torch, root, history, *, just_checked=False):
             remove_checkpoint(root, folder)
 
 
-def checkpoint(torch, project, model, processor, optimizer, scheduler, scaler, state):
+def checkpoint(torch, project, model, processor, optimizer, scheduler, scaler, state, *, space_available=None):
     path = project / f"epoch_{state['epoch']:02}_{state['checkpoint_id']}"
     with TemporaryDirectory() as tmp:
         stage = Path(tmp)
         model.save_pretrained(stage)
         processor.save_pretrained(stage)
         save_local_training(torch, stage/"training.pt", optimizer, scheduler, scaler, state)
-        require_space(drive_space(project), stage)
+        require_space(space_available() if space_available else drive_space(project), stage)
         path.mkdir()
         for src in stage.iterdir():
             if src.is_file():

@@ -8,13 +8,56 @@ from time import sleep
 
 WARNING = "Hãy dọn Thùng rác Drive"
 MOUNT = Path("/content/drive/MyDrive/Nhom5_HoaDon")
+SHORTCUTS = Path("/content/drive/.shortcut-targets-by-id")
+# Kho mã công khai chỉ lưu mã băm ID thư mục được duyệt.
+PROJECT_ID_SHA256 = "075a41f4cc254421267e78ce4cd9e850825166a14bbc9c24b54986a3fc8e24f6"
+FOLDER = "application/vnd.google-apps.folder"
 
 
-def service_files():
+def drive_service():
     import google.auth
     from googleapiclient.discovery import build
 
-    return build("drive", "v3", credentials=google.auth.default()[0], cache_discovery=False).files()
+    return build("drive", "v3", credentials=google.auth.default()[0], cache_discovery=False)
+
+
+def service_files():
+    return drive_service().files()
+
+
+def project_cache(api, root):
+    """Ràng buộc đường dẫn đã phân giải với chính thư mục gốc của nhóm."""
+    if root == MOUNT:
+        folder_id = identify(api, root, {MOUNT.parent: "root"})
+    elif root.is_relative_to(SHORTCUTS):
+        parts = root.relative_to(SHORTCUTS).parts
+        if not parts or parts[1:] not in ((), (MOUNT.name,)):
+            raise ValueError("Sai đường dẫn lối tắt.")
+        folder_id = parts[0]
+    else:
+        raise ValueError("Sai đường dẫn dự án trên Drive.")
+    if hashlib.sha256(folder_id.encode()).hexdigest() != PROJECT_ID_SHA256:
+        raise ValueError("Sai mã thư mục dự án.")
+    item = api.get(fileId=folder_id, fields="id,name,mimeType,trashed").execute()
+    if (item["id"] != folder_id or item["name"] != MOUNT.name
+            or item["mimeType"] != FOLDER or item.get("trashed") is not False):
+        raise ValueError("Drive không xác nhận đúng thư mục dự án.")
+    return {root: folder_id}
+
+
+def account_space(root):
+    root = root.resolve()
+    if root.is_relative_to("/kaggle/working"):
+        return shutil.disk_usage(root).free
+    service = drive_service()
+    project_cache(service.files(), root)
+    quota = service.about().get(fields="storageQuota(limit,usage)").execute()["storageQuota"]
+    if "limit" not in quota:
+        print("Drive không đặt giới hạn dung lượng.", flush=True)
+        return float("inf")
+    free = max(0, int(quota["limit"]) - int(quota["usage"]))
+    print(f"Hạn mức tài khoản Drive đang chạy còn {free/1e9:.2f} GB.", flush=True)
+    return free
 
 
 def identify(api, path, cache):
@@ -39,15 +82,21 @@ def identify(api, path, cache):
     return item["id"], digest
 
 
+class OwnershipChanged(ValueError):
+    """Không còn quyền sở hữu khi kiểm tra lại trước khi xóa."""
+
+
 def purge(api, records):
     for file_id, digest in records:
         for delay in (0, 1, 3):
             if delay:
                 sleep(delay)
-            item = api.get(fileId=file_id, fields="id,trashed,sha256Checksum,mimeType").execute()
+            item = api.get(fileId=file_id, fields="id,trashed,sha256Checksum,mimeType,ownedByMe").execute()
             if (item["id"] != file_id or item.get("sha256Checksum") != digest
                     or item["mimeType"] == "application/vnd.google-apps.folder"):
                 raise ValueError("Tệp Drive đã thay đổi.")
+            if item.get("ownedByMe") is not True:
+                raise OwnershipChanged("Không xác nhận được quyền sở hữu trước khi xóa vĩnh viễn.")
             if item.get("trashed") is True:
                 api.delete(fileId=file_id).execute()
                 break
@@ -55,15 +104,80 @@ def purge(api, records):
             raise ValueError("Chưa xác nhận được tệp trong Thùng rác.")
 
 
+def rotate_drive_files(root, path):
+    """Chỉ thao tác trên mã tệp đã đối chiếu. Không xóa thư mục dùng chung."""
+    from .prepare_data import write_new
+
+    api = service_files()
+    cache = project_cache(api, root)
+    done = json.loads((root/"logs/test_v2.1_done.json").read_bytes())
+    if set(done) != {"test", "e4", "moi_test_seen", "moi_test_unseen"}:
+        raise ValueError("Chưa đủ kết quả v2.1.")
+    folder = path if path.is_dir() else path.parent
+    if (folder.parent != root/"models/donut_v23" or not folder.name.startswith("epoch_")
+            or (path != folder and path.name != "training.pt")):
+        raise ValueError("Ngoài phạm vi xoay vòng v2.3.")
+    folder_id = identify(api, folder, cache)
+    targets = set(folder.iterdir()) if path == folder else {path}
+    skipped, owned, seen = [], [], set()
+    fields = "id,name,parents,trashed,mimeType,ownedByMe,sha256Checksum"
+    token = None
+    while True:
+        page = api.list(q=f"'{folder_id}' in parents and trashed=false", pageToken=token,
+                        fields=f"nextPageToken,files({fields})").execute()
+        for item in page.get("files", []):
+            p = folder/item["name"]
+            if p not in targets:
+                continue
+            if p in seen:
+                raise ValueError(f"Đường dẫn Drive không duy nhất: {p.name}")
+            seen.add(p)
+            if p.name != item["name"] or p.is_symlink() or not p.is_file() or item["mimeType"] == FOLDER:
+                raise ValueError("Tệp xoay vòng không hợp lệ.")
+            if item.get("ownedByMe") is not True:
+                skipped.append(dict(path=p.relative_to(root).as_posix(), id=item["id"]))
+                continue
+            with p.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            if digest != item.get("sha256Checksum"):
+                raise ValueError(f"Tệp trên Drive chưa đồng bộ: {p.name}")
+            owned.append((p, item["id"], digest))
+        token = page.get("nextPageToken")
+        if not token:
+            break
+    for p, file_id, digest in sorted(owned, key=lambda row: row[0].name == "state.json"):
+        if skipped and p.name == "state.json":
+            continue  # Giữ dấu nhận diện nếu thư mục còn tệp của người khác.
+        current = api.get(fileId=file_id, fields=fields).execute()
+        if current.get("ownedByMe") is not True:
+            skipped.append(dict(path=p.relative_to(root).as_posix(), id=file_id))
+            continue
+        if (current["id"] != file_id or current["name"] != p.name or current["parents"] != [folder_id]
+                or current.get("trashed") is not False or current.get("sha256Checksum") != digest
+                or current["mimeType"] == FOLDER):
+            raise ValueError(f"Tệp Drive đã thay đổi trước khi xoay vòng: {p.name}")
+        api.update(fileId=file_id, body={"trashed": True}).execute()
+        try:
+            purge(api, [(file_id, digest)])
+        except OwnershipChanged:
+            skipped.append(dict(path=p.relative_to(root).as_posix(), id=file_id))
+    if skipped:
+        content = json.dumps(sorted(skipped, key=lambda r: r["id"]), ensure_ascii=False, indent=2).encode()
+        log = root/"logs"/f"donut_v23_owner_{folder.name}_{hashlib.sha256(content).hexdigest()[:12]}.json"
+        write_new(log, content)
+        print(f"CẢNH BÁO: giữ {len(skipped)} tệp chưa xác nhận thuộc tài khoản này. Chủ sở hữu xem {log}",
+              flush=True)
+
+
 def remove_checkpoint(root, path, *, strict=False):
     """Chỉ gọi từ danh sách đã duyệt hoặc cơ chế xoay vòng, không xóa thư mục bằng API."""
     root = root.resolve()
     if path.is_symlink() or not path.resolve().is_relative_to(root):
         raise ValueError("Đường dẫn không hợp lệ.")
+    if root.is_relative_to(SHORTCUTS) or (strict and not root.is_relative_to("/kaggle/working")):
+        return rotate_drive_files(root, path.resolve())
     records = []
-    if strict and root != MOUNT and not root.is_relative_to("/kaggle/working"):
-        raise ValueError("Chỉ xoay vòng trên Drive hoặc bản làm việc Kaggle.")
-    if root == MOUNT and (strict or (root/"logs/test_v2.1_done.json").is_file()):
+    if root == MOUNT and (root/"logs/test_v2.1_done.json").is_file():
         try:
             done = json.loads((root/"logs/test_v2.1_done.json").read_bytes())
             if set(done) != {"test", "e4", "moi_test_seen", "moi_test_unseen"}:
@@ -73,8 +187,6 @@ def remove_checkpoint(root, path, *, strict=False):
             paths = list(path.rglob("*")) if path.is_dir() else [path]
             records = [identify(api, p, cache) for p in paths if p.is_file() and not p.is_symlink()]
         except Exception:
-            if strict:
-                raise
             print(WARNING, flush=True)
     if path.is_dir():
         shutil.rmtree(path)
@@ -84,8 +196,6 @@ def remove_checkpoint(root, path, *, strict=False):
         try:
             purge(api, records)
         except Exception:
-            if strict:
-                raise
             print(WARNING, flush=True)
 
 

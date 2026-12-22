@@ -61,12 +61,12 @@ class TestRunV21(unittest.TestCase):
     @patch.object(drive_trash, "sleep")
     def test_only_confirmed_file_ids(self, _):
         api = Mock()
-        row = dict(id="one", trashed=True, sha256Checksum="abc", mimeType="application/octet-stream")
+        row = dict(id="one", trashed=True, ownedByMe=True, sha256Checksum="abc", mimeType="application/octet-stream")
         api.get.return_value.execute.return_value = row
         drive_trash.purge(api, [("one", "abc")])
         api.delete.assert_called_once_with(fileId="one")
         api.reset_mock()
-        for change in [dict(id="other"), dict(trashed=False), dict(sha256Checksum="other"),
+        for change in [dict(id="other"), dict(trashed=False), dict(sha256Checksum="other"), dict(ownedByMe=False),
                        dict(mimeType="application/vnd.google-apps.folder")]:
             api.get.return_value.execute.return_value = {**row, **change}
             with self.assertRaises(ValueError):

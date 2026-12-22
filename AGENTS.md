@@ -754,6 +754,9 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 - Xác minh thư mục đích lối tắt bằng mã băm ID đã duyệt và Drive API. V2.3 kiểm tra hạn mức tài khoản đang chạy bằng about.storageQuota trước lượt đầu, mỗi vòng và khi ghi. Chỉ đưa tệp đã xác minh thuộc tài khoản này vào Thùng rác, đối chiếu lại quyền sở hữu và SHA-256 trước khi xóa vĩnh viễn. Giữ tệp của chủ khác, ghi danh sách tại `logs/donut_v23_owner_*.json`. Không xóa thư mục chung. Không tự dọn các tệp này bằng tài khoản khác.
 - Kiểm thử CPU mô phỏng `--full --resume` khôi phục nhật ký và xoay vòng còn dở trước khi nạp trạng thái vòng 2 rồi bắt đầu vòng 3. Không chạy GPU, không thay đổi dữ liệu Drive. Người chạy đồng bộ lại mã notebook 23, bật cả `TIEP_TUC=True` và `RESUME=True` khi tiếp tục. Chưa chạy test v2.3.
 
+- 22/12/2026 – 10.6c: Người làm chính xác nhận khóa v2.3 vòng 4 theo trung bình macro F1 hai val. Đối chiếu bảng 5 vòng, best.json, state.json, SHA-256 trên Drive và tokenizer v2. Vòng 1 dùng tài khoản Google thanhthanh23k, vòng 2–5 dùng tài khoản Google thứ hai, cùng GPU T4. Danh sách tám tệp vòng 1 do chủ sở hữu tự dọn sau nằm trong logs/donut_v23_owner_epoch_01.md.
+- Notebook 24 dùng thẻ v2.3, 1920 × 1440 (cao × rộng), giải mã tham lam, max_length 191. Một lượt C23 trên 115/41/39/30 ảnh, E4 dùng nhãn v2. Dùng lại dự đoán A/B cho R3 và giá trị nghiệp vụ v2.2 đã lưu. Cờ theo ngày bắt đầu lượt. Chưa có kết quả T4 của C23 tại thời điểm khóa. Người làm chính chạy notebook 24.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|
@@ -776,6 +779,16 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 | 6 | 0,1759 | 0,5656 | 0,7348 | 0,6502 | 0,1677 | 0,2756 | 522,4 |
 | 7 | 0,1597 | 0,5228 | 0,7304 | 0,6266 | 0,1571 | 0,2756 | 522,2 |
 | 8 | 0,1456 | 0,5680 | 0,7114 | 0,6397 | 0,1994 | 0,2633 | 522,1 |
+
+**Donut v2.3 trên hai tập val** · Nguồn `results/donut_v23_val_epochs.csv`. Thời gian huấn luyện và chấm val tính bằng giây, không gồm ghi bản lưu.
+
+| Vòng | Mất mát | F1 MC-OCR | F1 mới | Trung bình F1 | CER MC-OCR | CER mới | Học | Val |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 0,3603 | 0,5686 | 0,7351 | 0,6518 | 0,1494 | 0,2546 | 1520,1 | 136,5 |
+| 2 | 0,2430 | 0,5770 | 0,7398 | 0,6584 | 0,1685 | 0,2698 | 1642,6 | 248,5 |
+| 3 | 0,1967 | 0,5639 | 0,7401 | 0,6520 | 0,1612 | 0,1921 | 1624,5 | 141,2 |
+| 4 | 0,1672 | 0,5892 | 0,7388 | 0,6640 | 0,1693 | 0,2084 | 1594,7 | 130,3 |
+| 5 | 0,1495 | 0,5613 | 0,7251 | 0,6432 | 0,1606 | 0,2019 | 1590,5 | 131,6 |
 
 Các dòng val trong bảng A/B/C đầu mục dùng gt_v0. Trên gt_v1, macro F1/CER lần lượt là A 0,1716/0,4475, B 0,2363/0,2504 và C v2 0,5408/0,1836. EM và Receipt Acc để trống vì tệp `val_so_sanh_ABC_v0_v1.csv` không có trong repo.
 

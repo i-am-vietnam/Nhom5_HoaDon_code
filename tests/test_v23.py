@@ -15,6 +15,7 @@ from PIL import Image
 from src import build_dot2 as b, donut_v23_train as train
 from src.augment_v23 import augment
 from src.drive_trash import remove_checkpoint
+from src import review_dot2 as review
 
 
 def row(key, name=None, address=None, day=None, money=None):
@@ -22,6 +23,57 @@ def row(key, name=None, address=None, day=None, money=None):
 
 
 class Dot2(unittest.TestCase):
+    def test_review_distinguishes_empty_and_invalid_and_counts_overlaps_once(self):
+        rows = {"a": row("a", "Phúc Long", day=" ", money=None),
+                "b": row("b", "Co.op", day="Ngày", money="Tổng"),
+                "c": row("c", None, money="VND"),
+                "d": row("d", "Shop", day="12/12"),
+                "e": row("e", "Hako Food"), "f": row("f", "Circle K"),
+                "g": row("g", "Saigon Co.op Co.opFood"), "h": row("h", "PHUC LONG"),
+                "i": row("i", "Shop"), "j": row("j", None)}
+        warnings = {"trung_C21_ca_4": list("abcdefghj")}
+        kept, info = review.review(rows, warnings)
+        self.assertEqual(set(kept), set("aefghi"))
+        self.assertEqual(info["invalid"], {"b": ["TIMESTAMP", "TOTAL_COST"], "c": ["TOTAL_COST"]})
+        self.assertEqual(info["pending"], ["c", "d", "j"])
+        self.assertEqual(info["removed"], 4)
+        self.assertEqual(info["sellers"]["(trống)"], 2)
+        self.assertEqual(sum(info["sellers"].values()), 9)
+
+    def test_review_preserves_probe_and_filters_full_and_resume(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mc = {f"m{i}": row(f"m{i}") for i in range(924)}
+            new = {f"n{i}": row(f"n{i}") for i in range(134)}
+            extra = {"keep": row("keep", "Circle K"), "hold": row("hold", "Khác")}
+            for name, data in [("train", mc), ("moi_train", {**new, train.EXCLUDE: row(train.EXCLUDE)}),
+                               ("val_v1", {f"v{i}": row(f"v{i}") for i in range(116)}),
+                               ("moi_val", {f"w{i}": row(f"w{i}") for i in range(25)}),
+                               ("moi_train_dot2", extra)]:
+                b.publish(root/f"data/gt/gt_{name}.jsonl", b"".join(map(b.json_bytes, data.values())))
+                if name in ("train", "val_v1"):
+                    b.publish(root/f"data/splits/{name.split('_')[0]}.txt", "\n".join(data).encode())
+            b.publish(root/b.AUDIT, b"header")
+            report = dict(train=2, sheet_sha256="fixture", warnings={"trung_C21_ca_4": list(extra)},
+                          train_sha256=b.digest(root/b.TRAIN), audit_sha256=b.digest(root/b.AUDIT))
+            b.publish(root/b.LOG, b.json_bytes(report))
+            with patch.object(train, "verify"):
+                lock = {"sha256": {}}
+                before, probe = train.datasets(root, lock)
+                with self.assertRaises(ValueError):
+                    train.datasets(root, lock, full=True)
+                review.run(root, apply=True)
+                review.run(root, apply=True)
+                self.assertEqual(train.datasets(root, lock), (before, probe))
+                full, expected_probe = train.datasets(root, lock, full=True)
+            self.assertEqual(expected_probe, probe)
+            self.assertNotEqual(full[-1], probe)
+            self.assertEqual(full[1].keys(), new.keys() | {"keep"})
+            self.assertEqual(full[2], before[2])
+            self.assertEqual(json.loads((root/b.LOG).read_bytes())["train"], 1)
+            self.assertEqual(len((root/review.BAD).read_text().splitlines()), 1)
+            self.assertIn("hold", (root/review.PENDING).read_text())
+
     def test_initial_space_includes_reserve(self):
         with patch.object(train, "drive_space") as free:
             free.return_value = 5_760_000_000

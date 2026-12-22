@@ -153,6 +153,10 @@ def show(report):
     print("Loại lần 2", report["removed"], "Đưa vào train", report["train"])
     print("Long Châu đợt 2 vào train (theo SELLER)", report["long_chau_train"])
     print("Cảnh báo", {k: len(v) for k, v in report["warnings"].items()})
+    if "review" in report:
+        info = report["review"]
+        print("Trùng C21 cả 4 trường theo SELLER", info["sellers"])
+        print("Nhãn hỏng", len(info["invalid"]), "Tạm loại chờ kiểm", *info["pending"])
     print("10 cặp gần nhất dưới 85 còn trong train | điểm | ảnh đợt 2 | tập | ảnh đối chiếu | trường")
     for score, *pair in report["near"]:
         print(f"{score:.4f}", *pair)

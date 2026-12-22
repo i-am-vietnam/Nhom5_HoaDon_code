@@ -747,6 +747,9 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 
 - 22/12/2026 – 10.6b: Ngưỡng lượt đầu v2.3 dùng kích thước bản lưu đầy đủ v2.1 vòng 7 đã kiểm kê (2.431.818.302 byte), nhân 1,2 làm tròn lên rồi cộng 1 GB dự phòng. Cần 3.918.181.963 byte (khoảng 3,92 GB). Giữ kiểm tra theo kích thước thực tế khi lưu và tiếp tục. Không xóa thêm dữ liệu.
 
+- 22/12/2026 – 10.6b rà nhãn trước huấn luyện: Xác minh SHA-256 bản chốt 312 ảnh và CSV lần 2 trên Drive. Cả 8 cảnh báo TIMESTAMP và 5 TOTAL_COST đều là trường trống (1 ảnh trống cả hai). Không có trường khác rỗng thiếu chữ số, nên `data/moi/loai_tru_dot2_nhan_hong.csv` chỉ có tiêu đề. Trong 66 dòng trùng cả bốn gợi ý C21, giữ Phúc Long 29, Co.op 20, Hako 9, Circle K 0. Tạm loại 6 dòng thiếu SELLER và 2 cửa hàng khác mỗi nơi 1 dòng, ghi `data/moi/kiem_lai_dot2_c21.csv` để nhóm kiểm sau. Đã cập nhật `logs/gt_dot2.json` và xác minh mã băm cả ba tệp trên Drive.
+- Giữ JSONL 312 ảnh và mã băm đầu vào cho lượt thử đang chạy. `src.review_dot2` kiểm tra lại danh sách khi chạy đầy đủ hoặc tiếp tục. Còn 304 ảnh đợt 2, trong đó 2 Long Châu. Tổng 924 + 134 + 304 = 1.362 ảnh riêng biệt, 1.800 lượt mỗi vòng khi lấy mẫu ảnh mới ×2. Sau khi thử xong, chạy lại ô đồng bộ notebook 23 trước khi học. Chờ G2, không đổi val/test.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

@@ -27,6 +27,7 @@ from .drive_trash import remove_checkpoint
 from .evaluate import load_jsonl
 from .method_c_donut import load_checkpoint
 from .prepare_data import write_new
+from .review_dot2 import full_rows
 from .test_v21 import LOCK, EXCLUDE, digest, publish
 
 SIZES = ((1920, 1440), (1600, 1200))
@@ -39,7 +40,7 @@ CSV = "results/donut_v23_val_epochs.csv"
 FULL_CHECKPOINT_BYTES = 2_431_818_302
 
 
-def datasets(root, lock):
+def datasets(root, lock, *, full=False):
     for name, expected in lock["sha256"].items():
         if name.startswith("models/") or name in ("logs/gt_moi.json", "data/splits/val.txt"):
             if digest(root/name) != expected:
@@ -56,14 +57,19 @@ def datasets(root, lock):
     val = {"mc": load_jsonl(root/"data/gt/gt_val_v1.jsonl"), "moi": load_jsonl(root/"data/gt/gt_moi_val.jsonl")}
     groups = [mc, new, extra, *val.values()]
     ids = [k for group in groups for k in group]
-    if (list(map(len, groups)) != [924, 134, report["train"], 116, 25] or not extra
+    original_count = report.get("train_before_review", report["train"])
+    if (list(map(len, groups)) != [924, 134, original_count, 116, 25] or not extra
             or len(ids) != len(set(ids)) or EXCLUDE in ids or any(Path(k).name != k for k in ids)):
         raise ValueError("Sai số lượng hoặc giao tập.")
     for name, rows in (("train", mc), ("val", val["mc"])):
         if set((root/f"data/splits/{name}.txt").read_text(encoding="utf-8-sig").split()) != rows.keys():
             raise ValueError(f"Sai danh sách MC-OCR {name}.")
-    signature = sha256(json_bytes([groups, digest(LOCK), report["sheet_sha256"]])).hexdigest()
-    return mc, new | extra, val, signature
+    # Lượt thử đo thời gian trên bản gốc. Mỗi bản lưu huấn luyện gắn với tập thực sự học.
+    probe_signature = signature = sha256(json_bytes([groups, digest(LOCK), report["sheet_sha256"]])).hexdigest()
+    if full:
+        extra = full_rows(extra, report)
+        signature = sha256(json_bytes([probe_signature, report["review"]["full_sha256"]])).hexdigest()
+    return (mc, new | extra, val, signature), probe_signature
 
 
 def samples(mc, new, smoke):
@@ -286,9 +292,10 @@ def run(root, full=False, resume=False):
     if not torch.cuda.is_available() or "T4" not in torch.cuda.get_device_name():
         raise RuntimeError("Chọn GPU T4.")
     lock = json.loads(LOCK.read_bytes())
-    data = datasets(root, lock)
+    data, probe_signature = datasets(root, lock, full=full)
     mc, new, val, signature = data
-    print("Train", len(mc), "+", len(new), "× 2 =", len(samples(mc, new, False)), "val", *map(len, val.values()))
+    print("Huấn luyện" if full else "Bản chốt dùng đo thời gian", len(mc), "+", len(new), "× 2 =",
+          len(samples(mc, new, False)), "val", *map(len, val.values()))
     if not (root/CHOICE).exists():
         if full:
             raise ValueError("Cần chạy thử và duyệt G2 trước.")
@@ -303,7 +310,7 @@ def run(root, full=False, resume=False):
     print("BAO CAO", report)
     if not selected:
         raise RuntimeError("Không đủ điều kiện huấn luyện.")
-    if report["signature"] != signature or choose(report["trials"]) != selected:
+    if report["signature"] != probe_signature or choose(report["trials"]) != selected:
         raise ValueError("Kết quả thử không khớp dữ liệu hoặc tiêu chí.")
     if not full:
         print("CẦN XÁC NHẬN – G2")

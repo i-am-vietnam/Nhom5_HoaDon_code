@@ -1,11 +1,13 @@
 import csv
+from datetime import datetime
+from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
 import random
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from openpyxl import Workbook
 from PIL import Image
@@ -20,6 +22,67 @@ def row(key, name=None, address=None, day=None, money=None):
 
 
 class Dot2(unittest.TestCase):
+    def test_cutoff_uses_drive_revision_when_mount_is_stale(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)/"Nhom5_HoaDon"
+            for name in ("sheets", "logs", "data/e4"):
+                (root/name).mkdir(parents=True)
+            (root/"sheets/gan_nhan_dot2.xlsx").write_bytes(b"stale")
+            (root/b.E4).write_bytes(b"fixture")
+            ids = [f"{i}.jpg" for i in range(364)]
+            (root/"logs/C21_dot2_inputs.json").write_bytes(b.json_bytes(dict(ids=ids)))
+            (root/"logs/gan_nhan_dot2.json").write_bytes(b.json_bytes(dict(excluded={})))
+            book = Workbook()
+            sheet = book.active
+            sheet.title = "gan_nhan"
+            sheet.append(b.COLUMNS)
+            for key in ids:
+                values = dict(image_id=key, SELLER="Shop", trang_thai="OK" if key == "0.jpg" else None)
+                sheet.append([values.get(f) for f in b.COLUMNS])
+            buf = BytesIO()
+            book.save(buf)
+            discovery = Mock()
+            service = discovery.build.return_value
+            files = service.files()
+            folder = "application/vnd.google-apps.folder"
+            files.list.return_value.execute.side_effect = [
+                {"files": [dict(id="project", mimeType=folder)]},
+                {"files": [dict(id="sheets", mimeType=folder)]},
+                {"files": [dict(id="form", mimeType="application/octet-stream", sha256Checksum="different")]},
+            ]
+            files.get.return_value.execute.return_value = dict(
+                modifiedTime="2026-12-22T05:31:00Z", headRevisionId="late")
+            revisions = service.revisions()
+            revisions.list.return_value.execute.return_value = {"revisions": [
+                dict(id="on-time", modifiedTime="2026-12-22T05:30:00Z"),
+                dict(id="late", modifiedTime="2026-12-22T05:31:00Z")]}
+            revisions.get_media.return_value.execute.return_value = buf.getvalue()
+            google = Mock()
+            google.auth.default.return_value = (None, None)
+            modules = {"google": google, "google.auth": google.auth, "googleapiclient": Mock(),
+                       "googleapiclient.discovery": discovery}
+            with (patch.dict("sys.modules", modules), patch("sys.argv", ["build_dot2", "--root", str(root)]),
+                  patch.object(b, "MOUNT", root), patch.object(b, "references", return_value={}),
+                  patch.object(b, "datetime", wraps=datetime) as clock):
+                clock.now.return_value = datetime(2026, 12, 22, 13, tzinfo=b.VN)
+                b.main()
+            report = json.loads((root/b.LOG).read_bytes())
+            self.assertEqual(report["revision"], "on-time")
+            self.assertEqual(report["sheet_sha256"], sha256(buf.getvalue()).hexdigest())
+            self.assertEqual(report["train"], 1)
+            revisions.get_media.assert_called_once_with(fileId="form", revisionId="on-time")
+
+    def test_duplicate_dot2_file_is_rejected(self):
+        files = Mock()
+        folder = "application/vnd.google-apps.folder"
+        files.list.return_value.execute.side_effect = [
+            {"files": [dict(id="project", mimeType=folder)]},
+            {"files": [dict(id="sheets", mimeType=folder)]},
+            {"files": [{"id": "one"}, {"id": "two"}]},
+        ]
+        with self.assertRaisesRegex(ValueError, "gan_nhan_dot2"):
+            b.dot2_sheet_id(files)
+
     def test_human_only_and_first_exclusions(self):
         book = Workbook()
         sheet = book.active

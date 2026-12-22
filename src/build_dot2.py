@@ -15,7 +15,7 @@ from rapidfuzz.fuzz import ratio
 from .apply_kiem_tra_test import verified_gt
 from .build_gt_moi import ACCEPT, VN, displayed, fetch_sheet, json_bytes, verify
 from .config import DRIVE_ROOT, FIELDS
-from .drive_trash import identify, MOUNT
+from .drive_trash import MOUNT
 from .eval_e4 import labels
 from .evaluate import load_jsonl
 from .gan_nhan_dot2 import COLUMNS, STATUS
@@ -179,6 +179,21 @@ def build(root, data, revision, cutoff):
     publish(root/LOG, json_bytes(report))
 
 
+def dot2_sheet_id(files):
+    """Tra đúng đường dẫn qua API vì bản gắn trên Colab có thể chậm cập nhật."""
+    parent = "root"
+    for name, is_folder in (("Nhom5_HoaDon", True), ("sheets", True), ("gan_nhan_dot2.xlsx", False)):
+        page = files.list(q=f"'{parent}' in parents and name='{name}' and trashed=false",
+                          fields="nextPageToken,files(id,mimeType)", pageSize=2).execute()
+        if page.get("nextPageToken") or len(page.get("files", [])) != 1:
+            raise ValueError(f"Cần đúng một mục {name} tại đường dẫn phiếu đợt 2 trên Drive.")
+        item = page["files"][0]
+        if (item["mimeType"] == "application/vnd.google-apps.folder") != is_folder:
+            raise ValueError(f"Sai loại tệp hoặc thư mục trên Drive tại {name}.")
+        parent = item["id"]
+    return parent
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(DRIVE_ROOT))
@@ -199,7 +214,7 @@ def main():
     service = connect("drive", "v3", credentials=google.auth.default()[0], cache_discovery=False)
     if root != MOUNT:
         parser.error("Chốt phiếu trên Drive trước khi chuyển sang môi trường khác.")
-    file_id, _ = identify(service.files(), root/"sheets/gan_nhan_dot2.xlsx", {MOUNT.parent: "root"})
+    file_id = dot2_sheet_id(service.files())
     data, revision = fetch_sheet(service, cutoff, file_id=file_id)
     build(root, data, revision, cutoff)
 

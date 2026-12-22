@@ -727,6 +727,15 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 
 - 22/12/2026 – 10.5d. Đã xuất `sheets/kiem_tra_nhan_e4.xlsx` trên Drive. Mỗi hóa đơn có cùng bốn nhãn ở cả năm điều kiện. Phiếu dùng sáu ảnh gốc `_ro`, có 24 ô kết luận và ghi chú đối chiếu hd2, hd4. Giữ nguyên `test_image.xlsx`. Chờ G4 kiểm bằng mắt trước khi lập nhãn E4 v2 và chấm lại A, B, C, C21, v2.2 từ kết quả đã lưu.
 
+- 22/12/2026 – 10.5d hoàn tất G4. Phiếu xác nhận 24/24 DUNG, kể cả SELLER hd2 và hd4. Giữ nguyên tên theo phiếu. Đã tạo `data/e4/test_image_v2.xlsx` riêng, giữ nguyên bản gốc và trạng thái từng ảnh. Chấm lại 30 ảnh từ dự đoán đã lưu và giá trị nghiệp vụ v2.2, không suy luận hoặc chọn luật trên E4. Kết quả ở `results/e4_{tong,dieu_kien,chenh_lech}_v2labels.csv`. Các chỉ số đối chiếu được đều không đổi. Tỷ lệ đúng ngày/tiền (%) lần lượt A 33,33/16,67, B 0/6,67, C 0/6,67, C21 6,67/20, v2.2 30/30.
+
+| Nhãn E4 gốc → v2 | Giữ nguyên (hóa đơn) | Sửa (hóa đơn) | Ảnh đổi nhãn |
+|---|---:|---:|---:|
+| SELLER | 6 | 0 | 0 |
+| ADDRESS | 6 | 0 | 0 |
+| TIMESTAMP | 6 | 0 | 0 |
+| TOTAL_COST | 6 | 0 | 0 |
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

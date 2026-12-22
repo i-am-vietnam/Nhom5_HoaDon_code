@@ -35,6 +35,8 @@ CHOICE = "logs/donut_v23_resolution.json"
 PROJECT = "models/donut_v23"
 ARCHIVE = "results/donut_v23_states"
 CSV = "results/donut_v23_val_epochs.csv"
+# Vòng 7 v2.1 có đủ trạng thái tối ưu, theo kiểm kê ở mục 13.2.
+FULL_CHECKPOINT_BYTES = 2_431_818_302
 
 
 def datasets(root, lock):
@@ -272,9 +274,10 @@ def probe(torch, root, lock, data):
 
 def check_space(root):
     free = drive_space(root)
-    print(f"Còn {free/1e9:.2f} GB")
-    if free < 6_000_000_000:
-        raise OSError("Cần trống ít nhất 6 GB trước lượt đầu.")
+    needed = math.ceil(1.2 * FULL_CHECKPOINT_BYTES) + 1_000_000_000
+    print(f"Drive còn {free/1e9:.2f} GB, lượt đầu cần {needed/1e9:.2f} GB (gồm 1 GB dự phòng).")
+    if free < needed:
+        raise OSError(f"Thiếu {needed-free:,} byte trước lượt đầu.")
 
 
 def run(root, full=False, resume=False):

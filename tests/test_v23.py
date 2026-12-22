@@ -22,6 +22,16 @@ def row(key, name=None, address=None, day=None, money=None):
 
 
 class Dot2(unittest.TestCase):
+    def test_initial_space_includes_reserve(self):
+        with patch.object(train, "drive_space") as free:
+            free.return_value = 5_760_000_000
+            train.check_space(Path("."))
+            free.return_value = 3_918_181_963
+            train.check_space(Path("."))
+            free.return_value -= 1
+            with self.assertRaises(OSError):
+                train.check_space(Path("."))
+
     def test_cutoff_uses_drive_revision_when_mount_is_stale(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)/"Nhom5_HoaDon"

@@ -745,6 +745,8 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 
 - 22/12/2026 – 10.6b: Đã tái hiện lỗi “Tệp trên Drive chưa đồng bộ” khi bản phiếu gắn vào Colab bị trễ. Tra mã theo đường dẫn duy nhất Nhom5_HoaDon/sheets/gan_nhan_dot2.xlsx qua Drive API. Giữ mốc 12:30 và ghi SHA-256 của nội dung phiên bản tải về vào logs/gt_dot2.json. Kiểm thử cục bộ bằng API giả lập, chưa chốt lại trên Colab. Giữ nguyên xác minh SHA-256 khi xóa checkpoint.
 
+- 22/12/2026 – 10.6b: Ngưỡng lượt đầu v2.3 dùng kích thước bản lưu đầy đủ v2.1 vòng 7 đã kiểm kê (2.431.818.302 byte), nhân 1,2 làm tròn lên rồi cộng 1 GB dự phòng. Cần 3.918.181.963 byte (khoảng 3,92 GB). Giữ kiểm tra theo kích thước thực tế khi lưu và tiếp tục. Không xóa thêm dữ liệu.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

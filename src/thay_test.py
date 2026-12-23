@@ -1,5 +1,6 @@
 """10.11 — Đánh giá ngoài mẫu một lượt. Không huấn luyện."""
 import argparse
+import csv
 from datetime import date, datetime
 from hashlib import sha256
 from importlib.metadata import version
@@ -11,9 +12,9 @@ from tempfile import TemporaryDirectory
 
 from .build_gt_moi import VN, json_bytes
 from .config import DRIVE_ROOT
-from .normalize_business import csv_content, export_contents, normalize
+from .normalize_business import csv_content, export_contents
 from .test_v21 import CODE, digest, publish
-from .thay_data import prepare, source
+from .thay_data import prepare, source, parsed_record, output_root
 from .thay_score import compare_labels, pct, report, table
 from .v22_rules import combine, FLAGS
 
@@ -73,27 +74,55 @@ def schedule(clean, extended, real, labeled):
     return jobs
 
 
+def resume_slots(root, jobs, receipt):
+    """Bảo toàn chỉ số của từng (tập, tên ảnh) trong lịch 10.11, cả ảnh đã nhận lượt."""
+    old = root/"logs/thay_started.json"
+    if output_root(root) == root or not old.exists():
+        return {m: list(range(len(items))) for m, items in jobs.items()}
+    prior = json.loads(old.read_bytes())
+    path = root/"results/thay_test_loc.csv"
+    if digest(path) != prior["filter"] or any(prior[k] != receipt[k] for k in ("data", "tags", "locks")):
+        raise ValueError("Dữ liệu hoặc bản khóa khác lượt 10.11")
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    real = [k for part, k in jobs["A"] if part == "reality"]
+    previous = schedule([r for r in rows if r["sach"] == "True"],
+                        [r for r in rows if r["mo_rong"] == "True"], real,
+                        any(part == "reality" for part, k in jobs["C"]))
+    if sha256(json_bytes(previous)).hexdigest() != prior["jobs"]:
+        raise ValueError("Không khôi phục được lịch 10.11")
+    slots = {}
+    for method, items in jobs.items():
+        lookup = {item: i for i, item in enumerate(previous[method])}
+        slots[method] = [lookup.setdefault(item, len(lookup)) for item in items]
+    return slots
+
+
 def run_once(root, work, jobs, locks):
-    stamp = root/"logs/thay_started.json"
-    start = json.loads(stamp.read_bytes())["start"] if stamp.exists() else datetime.now(VN).isoformat()
+    out = output_root(root)
+    stamp = out/"logs/thay_started.json"
+    prior = stamp if stamp.exists() else root/"logs/thay_started.json"
+    start = json.loads(prior.read_bytes())["start"] if prior.exists() else datetime.now(VN).isoformat()
     receipt = dict(start=start, tags=TAGS, code=git(CODE, "rev-parse", "HEAD"),
-                   data=digest(root/"logs/thay_data.json"), filter=digest(root/"results/thay_test_loc.csv"),
+                   data=digest(root/"logs/thay_data.json"), filter=digest(out/"results/thay_test_loc.csv"),
                    locks={tag: sha256(json_bytes(lock)).hexdigest() for tag, lock in locks.items()},
                    checkpoints={name: h for lock in locks.values() for name, h in lock["sha256"].items()
                                 if name.endswith((".safetensors", ".pt", ".pth", ".onnx"))
                                 and not name.endswith("/training.pt")},
                    counts={m: len(v) for m, v in jobs.items()}, rule="R3(A,B,C24)",
                    jobs=sha256(json_bytes(jobs)).hexdigest(), gpu="Tesla T4", batch=1, warmup=10)
+    slots = resume_slots(root, jobs, receipt)
+    receipt["slots"] = slots
     publish(stamp, json_bytes(receipt))
     outputs = {"test": {}, "reality": {}}
     for method, items in jobs.items():
         tag = VERSIONS[method]
         plan = work/f"{method}.json"
-        plan.write_bytes(json_bytes(dict(root=str(root), lock=locks[tag],
+        plan.write_bytes(json_bytes(dict(root=str(root), lock=locks[tag], slots=slots[method],
                                          jobs=[(str(work/(part+"_pre")), k) for part, k in items])))
         subprocess.run([sys.executable, str(CODE/"src/thay_worker.py"), str(plan), method],
                        cwd=work/tag, check=True)
-        for i, (part, k) in enumerate(items):
+        for i, (part, k) in zip(slots[method], items, strict=True):
             row = json.loads((root/f"preds/thay_10_11/{method}/{i}.json").read_bytes())
             if row["image_id"] != k or row["method"] != method:
                 raise ValueError("Dự đoán khác lịch")
@@ -102,13 +131,14 @@ def run_once(root, work, jobs, locks):
 
 
 def business(raw, day):
-    result = {m: {k: dict(normalize(p), seller=p["fields"]["SELLER"], address=p["fields"]["ADDRESS"],
+    result = {m: {k: dict(parsed_record(p), seller=p["fields"]["SELLER"], address=p["fields"]["ADDRESS"],
                           ms=p["latency_ms"], error=p["error"]) for k, p in rows.items()}
               for m, rows in raw.items()}
     fused = result["R3"] = {}
     for k, c in raw.get("C24", {}).items():
         inputs = dict(C21=c, A=raw["A"][k], B=raw["B"][k])
         row = combine(inputs, "R3", day)
+        row["time"] = result["C24"][k]["time"]  # Giữ nguyên ngày ISO do R3 chọn.
         times = [p["latency_ms"] for p in inputs.values()]
         fused[k] = dict(row, seller=c["fields"]["SELLER"], address=c["fields"]["ADDRESS"],
                         ms=sum(times) if None not in times else None,
@@ -116,7 +146,7 @@ def business(raw, day):
     return result
 
 
-def finish(root, data, outputs, day):
+def finish(root, data, outputs, day, audit=None):
     rows, clean, extended, actual, real, counts, human = data
     test = business(outputs["test"], day)
     reality = business(outputs["reality"], day)
@@ -144,7 +174,7 @@ def finish(root, data, outputs, day):
     files = {}
     for name, content in (("diem", scores), ("nhan", labels), ("reality", empty)):
         files[f"thay_test_{name}.csv"] = csv_content(content)
-    files["BAO_CAO_10_11.md"] = report(scores, labels, counts, summary).encode()
+    files["BAO_CAO_10_11.md"] = report(scores, labels, counts, summary, audit).encode()
     for name, content in files.items():
         publish(root/"results"/name, content)
     done = dict(day=day.isoformat(), finished=datetime.now(VN).isoformat(),
@@ -163,7 +193,7 @@ def main():
     parser.add_argument("--run", action="store_true", required=True)
     args = parser.parse_args()
     root = args.root
-    if (root/DONE).exists():
+    if (root/"logs/thay_timestamp.json").exists() and (output_root(root)/DONE).exists():
         raise FileExistsError("Đã hoàn tất. Xem results/BAO_CAO_10_11.md, không chạy lại.")
     folder = source(args.mount)
     import torch
@@ -176,7 +206,8 @@ def main():
         _, clean, extended, actual, real, *_ = data
         jobs = schedule(clean, extended, real, bool(actual))
         outputs, day = run_once(root, work, jobs, locks)
-        finish(root, data, outputs, day)
+        audit = json.loads((root/"logs/thay_timestamp.json").read_bytes())["splits"]
+        finish(output_root(root), data, outputs, day, audit)
 
 
 if __name__ == "__main__":

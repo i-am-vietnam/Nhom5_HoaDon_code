@@ -53,13 +53,15 @@ def predictor(root, method, lock):
     return lambda folder, key: next(measured_rows([key], method, lambda k: predict(folder, k), sync))
 
 
-def collect(directory, method, jobs, factory):
+def collect(directory, method, jobs, factory, slots=None):
     from src.config import FIELDS
     from src.prepare_data import write_new
 
     directory.mkdir(parents=True, exist_ok=True)
     infer = None
-    for i, (folder, key) in enumerate(jobs):
+    if slots is None:
+        slots = range(len(jobs))
+    for i, (folder, key) in zip(slots, jobs, strict=True):
         item = directory/f"{i}.json"
         claim = directory/f"{i}.started"
         if item.exists():
@@ -103,7 +105,7 @@ def main():
     root = Path(plan["root"])
     method = args.method
     collect(root/"preds/thay_10_11"/method, method, plan["jobs"],
-            lambda: predictor(root, method, plan["lock"]))
+            lambda: predictor(root, method, plan["lock"]), plan["slots"])
 
 
 if __name__ == "__main__":

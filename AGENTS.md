@@ -835,6 +835,12 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - Một phiên T4, Run All. Cố định thẻ v1.0, v2.3, v2.4 và kiểm SHA-256 trước suy luận. A chạy CPU, B và C chạy T4. R3 ghép A/B/C24, tính thời gian bằng tổng ba bản. Nếu ngắt phải dừng phiên cũ trước khi tiếp tục cùng mã. Giữ lỗi ảnh đã cấp lượt nhưng chưa lưu. Nhật ký logs/thay_data.json, thay_started.json, thay_done.json.
 - Đã thử CPU với ảnh giả và mô phỏng giải nén, cả hai nhánh Reality. Chưa mở RAR thật, chưa chạy GPU. Chờ người chạy gửi BAO CAO. Notebook tự xuất results/BAO_CAO_10_11.md, results/thay_test_*.csv và exports/thay_reality_* trên Drive. Không công bố ảnh hay thông tin cá nhân.
 
+#### 10.11a — 23/12/2026, sửa cách đọc ngày giờ dữ liệu thầy
+
+- Dùng `parse_thay_timestamp` cho nhãn, đối chiếu trùng và chấm chuỗi thô. Lấy mốc đầu, không đổi SA/CH, năm hai chữ số cộng 2000. Kiểm ngày và giờ độc lập. R3 giữ ngày ISO đã chọn, giờ theo C24. Không đổi normalize_business, tiền, trọng số hay kết quả đã khóa.
+- Notebook 28 ghi số lượng và tối đa 20 ví dụ thiếu từng phần cho mỗi CSV vào `logs/thay_timestamp.json` và báo cáo. Chỉ đọc cột timestamp của train để kiểm kê. Nếu đã có bảng lọc cũ, kết quả mới vào `thay_10_11a/results/`. Khôi phục chỉ số ảnh theo lịch cũ đã xác minh để không suy luận lặp dù tập sạch thay đổi.
+- 52 kiểm thử CPU đạt, gồm 00001048, khoảng thời gian, ngày sai, mẫu số và lịch đổi thứ tự. Chưa chạy T4 hay kiểm kê CSV thật. Chờ người chạy lại notebook 28 và gửi BAO CAO 10.11a.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

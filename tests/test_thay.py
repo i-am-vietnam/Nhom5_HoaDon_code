@@ -33,6 +33,71 @@ class External(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
 
+    def test_timestamp_examples(self):
+        cases = [
+            ("12 tháng 01 năm 2022", "2022-01-12", None),
+            ("Ngày 06 tháng 06 năm 2022", "2022-06-06", None),
+            ("30 thg 12, 2022", "2022-12-30", None),
+            ("24.04.2023", "2023-04-24", None),
+            ("11-08-2020", "2020-08-11", None),
+            ("13 / 08 / 2020", "2020-08-13", None),
+            ("2023-04-23 18:35", "2023-04-23", "18:35"),
+            ("09/08/2020-17 39", "2020-08-09", "17:39"),
+            ("10:23:00 - 15/08/2020", "2020-08-15", "10:23"),
+            ("25/03/2023 09:02 CH - 09:03 CH", "2023-03-25", "09:02"),
+            ("15-08-2020 12:44 - 15-08-2020 13:07", "2020-08-15", "12:44"),
+            ("29 - 2 - 24 12:05 SA", "2024-02-29", "12:05"),
+            ("29/02/23 10:30", None, "10:30"),
+            ("31/04/2020", None, None),
+            ("01/13/2020", None, None),
+            ("12/12/2022 25:10", "2022-12-12", None),
+            ("không rõ", None, None), (None, None, None)]
+        for stamp, day, hour in cases:
+            with self.subTest(stamp=stamp):
+                self.assertEqual(data.parse_thay_timestamp(stamp), (day, hour))
+                label = data.label(record("00001048.jpg", stamp=stamp))
+                self.assertEqual((label["date"], label["time"]), (day, hour))
+                self.assertEqual(label["sale"][:2], (day, 5000))
+
+    def test_symmetric_scoring_and_locked_r3(self):
+        k = "00001048.jpg"
+        r = data.label(record(k, stamp="12 tháng 01 năm 2022 09:02 CH - 09:03 CH"))
+        raw = {m: {k: pred(r, m)} for m in run.VERSIONS}
+        result = run.business(raw, date(2026, 12, 23))
+        for m in raw:
+            self.assertEqual(stats([(r, result[m][k])])["ngay_gio_pct"], 100)
+        self.assertIsNone(result["R3"][k]["date"])
+        self.assertEqual(result["R3"][k]["time"], "09:02")
+        missing = data.label(record(k, stamp="31/02/2020 09:02"))
+        score = stats([(missing, result["A"][k])])
+        self.assertEqual((score["ngay_n"], score["gio_n"], score["ngay_tien_n"], score["tien_n"]), (0,1,0,1))
+
+    def test_audit(self):
+        path = self.root/"train.csv"
+        path.write_bytes(csv_content([record(str(i), stamp="?" if i else "") for i in range(24)]
+                                     + [record("date", stamp="11-08-2020")]))
+        audit = data.timestamp_audit(path)
+        self.assertEqual((audit["blank"], audit["missing_date"], audit["missing_time"]), (1,24,25))
+        self.assertEqual(len(audit["examples"]["date"]), 20)
+        self.assertIn("SA/CH", run.report([], [{"n": 0}], [], [], {"train": audit}))
+
+    def test_resume_changed_order(self):
+        rows = [dict(filename=k, sach=True, mo_rong=True) for k in ("a", "b")]
+        path = self.root/"results/thay_test_loc.csv"
+        data.publish(path, csv_content(rows))
+        old = run.schedule(rows, rows, ["a"], False)
+        receipt = dict(data="data", tags=run.TAGS, locks={}, filter=data.digest(path),
+                       jobs=sha256(data.json_bytes(old)).hexdigest())
+        data.publish(self.root/"logs/thay_started.json", data.json_bytes(receipt))
+        data.publish(self.root/"logs/thay_timestamp.json", data.json_bytes({"legacy": True}))
+        current = [rows[1], dict(filename="c")]
+        slots = run.resume_slots(self.root, run.schedule(current, current, ["a"], False), receipt)
+        self.assertEqual(slots["A"], [1, 3, 2])
+        self.assertEqual(slots["C"], [1, 2])
+        folder = self.root/"saved"
+        data.publish(folder/"1.json", data.json_bytes(pred(data.label(record("b")), "A")))
+        collect(folder, "A", [(".", "b")], lambda: self.fail("suy luận lại"), [slots["A"][0]])
+
     def test_select(self):
         a, b, c, d, e = [data.label(record(k, seller)) for k, seller in (
             (data.EXCLUDE, "abc"), ("b.jpg", "x"), ("c.jpg", ""), ("d.jpg", "Xyz"), ("e.jpg", "khác"))]
@@ -136,6 +201,7 @@ class External(unittest.TestCase):
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(b"mock")
         (folder/"test.csv").write_bytes(csv_content([record(f"{i}.jpg") for i in range(636)]))
+        (folder/"train.csv").write_bytes(csv_content([record("train.jpg", stamp="lạ")]))
         def extract(archive, dest):
             dest.mkdir()
             if archive.name == "reality.rar":

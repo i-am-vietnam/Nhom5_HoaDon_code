@@ -84,7 +84,7 @@ def compare_labels(rows, human):
                                               "seller_n", "seller_cer", "address_n", "address_cer")})
 
 
-def report(scores, labels, counts, reality):
+def report(scores, labels, counts, reality, audit=None):
     def show(x):
         return "—" if x is None else f"{x:.3f}" if isinstance(x, float) else str(x)
 
@@ -92,10 +92,25 @@ def report(scores, labels, counts, reality):
         return ["| " + " | ".join(keys) + " |", "|" + "---|"*len(keys),
                 *["| " + " | ".join(show(r[k]) for k in keys) + " |" for r in rows]]
 
+    diagnostics = []
+    for split, info in (audit or {}).items():
+        diagnostics.extend(["", f"### {split}.csv", "",
+                            f"{info['rows']} dòng, {info['blank']} timestamp trống. "
+                            f"Thiếu ngày hợp lệ {info['missing_date']}, thiếu giờ hợp lệ {info['missing_time']}, "
+                            f"thiếu cả hai {info['both_missing']}. Các số này tính cả ô trống."])
+        for key, name in (("date", "ngày"), ("time", "giờ")):
+            examples = info["examples"][key]
+            if examples:
+                diagnostics.extend(["", f"Ví dụ thiếu {name} (tối đa 20 ô có nội dung)", ""])
+                for sample in examples:
+                    value = " ".join(sample["timestamp"].split()).replace(chr(96), "'")
+                    diagnostics.append(f"- Dòng {sample['line']} · `{value}`")
     return "\n".join([
         "# 10.11 · Đánh giá ngoài mẫu trên dữ liệu của thầy", "",
         "Nhãn máy đồng thuận có nhiễu. SELLER và ADDRESS chỉ mang tính tham khảo.",
         "Mỗi tỷ lệ đúng dùng các nhãn có giá trị cho đủ trường cần xét. Dấu — là thiếu mẫu số.",
+        "Lấy mốc đầu, giữ nguyên giờ SA/CH như in, không quy đổi 12/24 giờ. Năm hai chữ số tính từ 2000. "
+        "R3 giữ ngày ISO đã chọn, giờ đọc từ chuỗi C24. Nhãn thiếu ngày hoặc giờ chỉ bị loại khỏi chỉ số cần phần đó.",
         "CER cộng số lỗi rồi chia tổng ký tự sau NFC, gộp khoảng trắng, bỏ khoảng trắng cạnh dấu câu và bỏ phân biệt hoa thường. Khớp mềm khi CER ≤ 0,1.",
         "", "## Lọc ảnh", "", *grid([r for r in counts if r["theo"] == "all"], ["buoc", "n"]),
         "", "Loại trùng tên train/val mới và trùng ngày + tiền với train/val. Khi cả hai có tên cửa hàng, yêu cầu CER tên ≤ 0,5 theo moi_filter. dHash cách ≤ 6 chỉ cảnh báo. Tập mở rộng v1.0 chỉ loại trùng nội dung MC-OCR train/val.",
@@ -112,4 +127,5 @@ def report(scores, labels, counts, reality):
         "", "## Reality", "", *reality, "", "## Đối chiếu nhãn nhóm và thầy", "",
         "Chỉ xét trường có giá trị ở cả hai bên, lấy nhãn nhóm làm tham chiếu. Nhóm kiểm chéo test, mức kiểm tra train/val có thể khác.",
         "", *grid(labels, list(labels[0])), "",
-        "Xem thay_test_diem.csv để biết mẫu số, khớp mềm, nhóm đồng thuận, năm và loại hóa đơn. Không dùng kết quả để chọn lại mô hình.", ""])
+        "Xem thay_test_diem.csv để biết mẫu số, khớp mềm, nhóm đồng thuận, năm và loại hóa đơn. Không dùng kết quả để chọn lại mô hình.",
+        "", "## Kiểm kê ngày giờ trước lọc", *diagnostics, ""])

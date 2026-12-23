@@ -791,6 +791,11 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 
 - Chuẩn bị notebook 25_v24.ipynb, chưa chạy GPU. Xác minh chữ ký dữ liệu v2.3. Khởi tạo bằng trọng số vòng 4, tối ưu mới, 1920 × 1440, cùng tăng cường ảnh. 924 ảnh MC-OCR và (134 + 304) ảnh mới lấy hai lần. Áp dụng R-a/R-b cho cả hai tập học và hai val (116, 25). Tự tạo train/val v2 trên Drive nếu thiếu. Chọn vòng có trung bình macro F1 hai val cao nhất trong 3 vòng, giữ mọi bản lưu v2.4. Đã qua 46 kiểm thử CPU, gồm mô phỏng ngắt và tiếp tục. Mặc định TIEP_TUC=False, RESUME=False chỉ thử 20 ảnh. Chờ kết quả thử và duyệt G2 trước khi học đầy đủ.
 
+#### 10.8 — G2, luật G4 chốt trước khi chấm lại val
+
+- So sánh v2.4 vòng 3 với v2.3 vòng 4 trên đúng hai bộ nhãn val của v2.4 (116 ảnh MC-OCR và 25 ảnh mới). Mỗi bản có TB = (macro F1 MC-OCR + macro F1 mới) / 2, dùng số chưa làm tròn. Khóa v2.4 vòng 3 khi và chỉ khi TB v2.4 vòng 3 trừ TB v2.3 vòng 4 đạt ít nhất 0,005. Không đổi vòng, không dùng CER làm tiêu chí phụ.
+- Đối chiếu kết quả tái chấm với nhật ký cả ba vòng v2.4 và mốc v2.3 trên nhãn cũ trước khi kết luận. Nếu đạt, chuẩn bị notebook test rồi chờ xác nhận. Nếu không đạt, ghi kết quả âm trên val, không khóa. Bước 10.8 không chạy test. Giữ v2.3 và vòng 3 v2.4, chỉ xem xét dọn vòng 1–2 v2.4 sau quyết định G4 và theo cổng xóa Drive.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

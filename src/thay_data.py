@@ -34,7 +34,7 @@ FILES = ("Test/test.rar", "Reality/reality.rar", "test.csv", "train.csv")
 IMAGES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif"}
 
 
-def source(mount):
+def source(mount, files=FILES):
     shortcut = mount/"MyDrive"/"Du_lieu_thay"
     hidden = mount/".shortcut-targets-by-id"
     parents = [shortcut]
@@ -44,7 +44,7 @@ def source(mount):
         if parent.is_dir():
             for folder in [parent, *(p for p in parent.iterdir() if p.is_dir())]:
                 if (any(sha256(p.encode()).hexdigest() == FOLDER_HASH for p in folder.resolve().parts)
-                        and all((folder/f).is_file() for f in FILES)):
+                        and all((folder/f).is_file() for f in files)):
                     return folder
     raise FileNotFoundError("Mở thư mục gốc thầy chia sẻ → Sắp xếp → "
                             "Thêm lối tắt vào Drive → MyDrive, đặt tên Du_lieu_thay. "

@@ -99,12 +99,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plan", type=Path)
     parser.add_argument("method", choices=["A", "B", "C", "C23", "C24"])
+    parser.add_argument("--v25-labels", action="store_true")
     args = parser.parse_args()
     sys.path.insert(0, str(Path.cwd()))
     plan = json.loads(args.plan.read_bytes())
     root = Path(plan["root"])
     method = args.method
-    collect(root/"preds/thay_10_11"/method, method, plan["jobs"],
+    folder = "preds/v25_labels" if args.v25_labels else "preds/thay_10_11"
+    collect(root/folder/method, method, plan["jobs"],
             lambda: predictor(root, method, plan["lock"]), plan["slots"])
 
 

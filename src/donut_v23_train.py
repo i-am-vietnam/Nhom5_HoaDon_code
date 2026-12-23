@@ -123,9 +123,15 @@ def train_epoch(torch, model, processor, optimizer, scheduler, scaler, keys, lab
                 augmented = augment(image, rng)
             pixels = processor.image_processor([augmented], size=dict(height=size[0], width=size[1]),
                                                return_tensors="pt").pixel_values.to("cuda")
-            target = collate_labels(torch, [labels[key]]).to("cuda")
+            sample = labels[key]
+            kwargs = {}
+            if isinstance(sample, tuple):
+                # v2.5: đầu vào đầy đủ đã dịch phải, nhãn mất mát che hai trường đầu.
+                decoder, sample = sample
+                kwargs["decoder_input_ids"] = torch.tensor([decoder], dtype=torch.long, device="cuda")
+            target = collate_labels(torch, [sample]).to("cuda")
             with torch.autocast("cuda", dtype=torch.float16):
-                loss = model(pixel_values=pixels, labels=target, use_cache=False).loss
+                loss = model(pixel_values=pixels, labels=target, use_cache=False, **kwargs).loss
             value = loss.detach().item()
             if not math.isfinite(value):
                 raise FloatingPointError(f"Loss lỗi tại {key}.")
@@ -188,14 +194,23 @@ def rotate(torch, root, history, *, just_checked=False):
 
 
 def fit(torch, root, lock, data, size, use_gc, smoke, history, *,
-        epochs=EPOCHS, project=PROJECT, after_epoch=rotate):
+        epochs=EPOCHS, project=PROJECT, after_epoch=rotate, teacher=None):
     mc, new, val, signature = data
     keys = samples(mc, new, smoke)
+    if teacher:
+        if smoke:
+            keys = keys[:8] + keys[12:18] + sorted(teacher)[:6]
+        else:
+            keys += sorted(teacher)
     model, processor, _, length = load_checkpoint(history[-1][0] if history else root/lock["checkpoint"])
     if use_gc:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
-    targets = {k: {"target": target_sequence(r["fields"])} for k, r in (mc | new).items()}
+    targets = {k: {"target": target_sequence(r["fields"])} for k, r in (mc | new | (teacher or {})).items()}
     labels, longest = encoded_labels(processor.tokenizer, targets)
+    if teacher:
+        from .donut_v25_train import masked_example
+        for k in teacher:
+            labels[k] = masked_example(processor.tokenizer, labels[k], model.config.decoder_start_token_id)
     length = max(191, length, longest)
     if length > model.decoder.config.max_position_embeddings:
         raise ValueError("Đích vượt ngữ cảnh, không tự cắt.")
@@ -219,6 +234,8 @@ def fit(torch, root, lock, data, size, use_gc, smoke, history, *,
         folder = Path(temp)
         for key in sorted(set(keys)):
             source = "data/moi/images_pre" if key in new else "data/images_pre"
+            if teacher and key in teacher:
+                source = "data/v25/images_pre"
             shutil.copyfile(root/source/key, folder/key)
         if smoke and project == PROJECT:
             examples(root, folder, keys)
@@ -243,7 +260,7 @@ def fit(torch, root, lock, data, size, use_gc, smoke, history, *,
             elapsed = perf_counter()-start
             if smoke:
                 seconds_per_sample = seconds/len(keys)
-                minutes = (seconds_per_sample*len(samples(mc, new, False))+elapsed)/60
+                minutes = (seconds_per_sample*(len(samples(mc, new, False))+len(teacher or {}))+elapsed)/60
                 return dict(seconds_per_sample=seconds_per_sample, val_seconds=elapsed, minutes=minutes)
             metrics["val_seconds"] = elapsed
             metrics["mean_macro_f1"] = mean([metrics["mc_macro_f1"], metrics["moi_macro_f1"]])

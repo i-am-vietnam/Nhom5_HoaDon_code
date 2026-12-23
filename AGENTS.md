@@ -847,6 +847,14 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - Cấp 1 dùng bộ chấm mục 8. Cấp 2 bổ sung sau khi xem test, so nguyên chuỗi tên và địa chỉ, ngày, tiền. Giờ tách riêng. Trên MC-OCR gt_v2, macro-F1 cấp 1/cấp 2 của A là 0,1946/0,5285, B 0,2827/0,5555, C v1.0 0,5885/0,7547, C v2.4 0,6676/0,7854. R3 v2.4 đạt 0,7960 cấp 2. Giữ nguyên tất cả mốc khóa.
 - Chỉ dùng gt_moi_v2 cho 41/39 ảnh, E4 v2q và 177 ảnh sạch 10.11a. Không có dự đoán C v2.1 cho đủ tập thầy, không chấm thay bằng tập con. E4 không có nhãn giờ hoặc chuỗi gốc ngày/tiền. Trên tập thầy, 174 ảnh đủ ngày và tiền, C24 đúng cả hai 132 ảnh, R3 đúng 134 ảnh.
 
+#### 10.13 — 23/12/2026, chuẩn bị Donut v2.5, dừng trước duyệt G3
+
+- Đã kiểm tra train.csv thật, SHA-256 khớp 10.11a, 2.500 tên duy nhất (2.498 jpg, 2 jpeg). Xem trước CPU bằng tên và nội dung còn 1.657 sau lọc năm, 1.490 sau bỏ NEEDS_REVIEW, 1.440 sau đối chiếu tập mới, 1.389 sau đối chiếu 636 ảnh thầy, Reality và E4. Gồm 1.269 từ 2022 và 120 chưa rõ năm, 525 GOLD và 864 SILVER. Xem results/v25_filter_preview.csv cục bộ. Reality không có nhãn gốc, dùng tên và dự đoán C24/R3 đã lưu chỉ để loại trùng. Đây chưa phải số chốt sau kiểm ảnh.
+- Chỉ chạy notebook 29_v25_du_lieu.ipynb trên T4, Run All. Giải nén ngoài Drive. Kiểm SHA-256, dHash chỉ cảnh báo. C24 đúng thẻ v2.4 dự đoán ứng viên và MC train 924. Tự động khi khớp ngày và tiền, thêm điều kiện giờ nếu nhãn có giờ. Hai phiếu dự kiến phân công, MC kiểm chéo 20%. Đợi logs/v25_g3.json và BAO CAO G3 để duyệt trước khi chia. Không dùng AI để điền phiếu.
+- Quy tắc ghi trước khi học. Notebook 30 chặn đến khi G3 được duyệt và hai phiếu hoàn tất. Thử 20 ảnh trước G2. Từ v2.4 vòng 3, 1920 × 1440, lr 1,5e-5, warmup 5%, 3 vòng, lưu mỗi vòng và chỉ mục last/best như v2.4, hỗ trợ RESUME. Đầu vào decoder giữ đủ bốn trường, che mất mát hai trường đầu trên dữ liệu thầy. Chọn trung bình không trọng số macro-F1 val MC 116 và mới 25 đúng nhãn v2.4. Chỉ đủ điều kiện khóa nếu đạt ≥ 0,6684. Dưới ngưỡng ghi kết quả âm và không chạy test.
+- Notebook 31 chặn G5, yêu cầu thẻ v2.5 và biên bản khóa, chỉ chạy C25 một lượt sau xác nhận. Lọc lại tập thầy theo train thật. G4b sửa ngày gạch sát giờ từ chẩn đoán 10.10 riêng cho cấp 2 và R3 v2.5, không sửa normalize_business hoặc chấm lại bản cũ bằng bộ đọc mới.
+- 79 kiểm thử CPU đạt, có tokenizer thực khớp SHA-256 v2.4 và phiếu mô phỏng. Chưa giải nén train.rar, chưa suy luận GPU, chưa xuất/chia phiếu thật, chưa huấn luyện, khóa hoặc chạy test.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

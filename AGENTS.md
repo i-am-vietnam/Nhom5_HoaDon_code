@@ -841,6 +841,12 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - Notebook 28 ghi số lượng và tối đa 20 ví dụ thiếu từng phần cho mỗi CSV vào `logs/thay_timestamp.json` và báo cáo. Chỉ đọc cột timestamp của train để kiểm kê. Nếu đã có bảng lọc cũ, kết quả mới vào `thay_10_11a/results/`. Khôi phục chỉ số ảnh theo lịch cũ đã xác minh để không suy luận lặp dù tập sạch thay đổi.
 - 52 kiểm thử CPU đạt, gồm 00001048, khoảng thời gian, ngày sai, mẫu số và lịch đổi thứ tự. Chưa chạy T4 hay kiểm kê CSV thật. Chờ người chạy lại notebook 28 và gửi BAO CAO 10.11a.
 
+#### 10.12 — 23/12/2026, chấm hai cấp trên nhãn hiệu chỉnh
+
+- Chạy CPU `python -m src.prf_levels --root data/prf12 --out results`. Dùng dự đoán và nhật ký cũ, không suy luận. Đã đối chiếu SHA-256 nguồn nội bộ, test.csv của thầy và chỉ số 10.11a. Kết quả cục bộ gồm bang_prf_cap1.csv (90 dòng), bang_prf_cap2.csv (168 dòng), bang_hoa_don.csv (35 dòng), BAO_CAO_10_12.md. Chưa tải lên Drive. 58 kiểm thử đạt.
+- Cấp 1 dùng bộ chấm mục 8. Cấp 2 bổ sung sau khi xem test, so nguyên chuỗi tên và địa chỉ, ngày, tiền. Giờ tách riêng. Trên MC-OCR gt_v2, macro-F1 cấp 1/cấp 2 của A là 0,1946/0,5285, B 0,2827/0,5555, C v1.0 0,5885/0,7547, C v2.4 0,6676/0,7854. R3 v2.4 đạt 0,7960 cấp 2. Giữ nguyên tất cả mốc khóa.
+- Chỉ dùng gt_moi_v2 cho 41/39 ảnh, E4 v2q và 177 ảnh sạch 10.11a. Không có dự đoán C v2.1 cho đủ tập thầy, không chấm thay bằng tập con. E4 không có nhãn giờ hoặc chuỗi gốc ngày/tiền. Trên tập thầy, 174 ảnh đủ ngày và tiền, C24 đúng cả hai 132 ảnh, R3 đúng 134 ảnh.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

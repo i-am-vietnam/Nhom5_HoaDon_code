@@ -1,0 +1,31 @@
+{
+  "lock": "249baff26eeb6a0a05795348b579a12945682a51bbb546556ed715c8d82d26df",
+  "folders": {
+    "epoch_02_0a31452f60b545e5a21e739e31d90712": {
+      "id_hash": "0617b52e1b35b7caa31b18816cb72277082fd9c885be73548dc3d3663576a68b",
+      "files": {
+        "state.json": "f7701bccb58ca49df70d43c86673f1d374cefddc933151fa208e1b83050e8064",
+        "tokenizer_config.json": "167c1bb166a8b47d1ec44e627527dbb88d3cd10c18eca3ac22fb14f5d6847256",
+        "tokenizer.json": "27eddf37f6d4d4bc9f5fbe76cac3e5402cc06bd9b81da86462438c942eb90bf4",
+        "config.json": "4922516dd9fb3b1c5a51785d134aff11d53409fa5d75e3b19a5e1f4b2a1a6b68",
+        "model.safetensors": "ee340dfbc0522d912f7205f407000788f0d99c5641b7f495c17efa7abd58b890",
+        "generation_config.json": "484e18c19dc3f55dd870fc672553fdaecdf66a4706e8a4312a3018c8d3fec953",
+        "processor_config.json": "c54e11fae9d8bcb6811db94788f493e3eb873c773aafc6f48246e6d86dec68af",
+        "training.pt": "9b47828de0428d313a9fd8f238d3d816dc23d7c15984d8b4d26b104537281877"
+      }
+    },
+    "epoch_01_2ef399208b624b86ac0b76b0eebceb09": {
+      "id_hash": "545273c0c503b4f34fbccc21d1ae5486fe0c1d90114fdd71a826d7c80e922669",
+      "files": {
+        "state.json": "8a788df607a790db719bdace0f90c293f9b13a9795af98753e3f4a382c619b67",
+        "tokenizer_config.json": "167c1bb166a8b47d1ec44e627527dbb88d3cd10c18eca3ac22fb14f5d6847256",
+        "tokenizer.json": "27eddf37f6d4d4bc9f5fbe76cac3e5402cc06bd9b81da86462438c942eb90bf4",
+        "config.json": "4922516dd9fb3b1c5a51785d134aff11d53409fa5d75e3b19a5e1f4b2a1a6b68",
+        "model.safetensors": "db3c2321e527a8b468ca9c51a43d80d34253d9d60d63a6a54218782176264cd2",
+        "generation_config.json": "484e18c19dc3f55dd870fc672553fdaecdf66a4706e8a4312a3018c8d3fec953",
+        "processor_config.json": "c54e11fae9d8bcb6811db94788f493e3eb873c773aafc6f48246e6d86dec68af",
+        "training.pt": "14fe8467239612b3fa20d599a7df7560e193a5a03a29d3561f286fdb3b9a383e"
+      }
+    }
+  }
+}

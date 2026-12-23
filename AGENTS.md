@@ -819,6 +819,8 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - Notebook 27_test_v24.ipynb kiểm tra thẻ, dữ liệu, mã băm và môi trường. Khi thiếu gt_test_v2 trên Drive, tái tạo từ phiếu G4 và chỉ ghi nếu khớp SHA-256 của 10.7b. Đã kiểm tra tái tạo cục bộ. Một lượt trên 115/41/39/30 ảnh. Dùng hai bộ nhãn MC-OCR cho cùng dự đoán, kể cả E3 và hai bảng cờ R3 riêng trên 225 ảnh. E4 dùng nhãn v2. Xuất results/bang_tong_hop_buoi2_v24.md. Sau khi có logs/C24_predictions.json, có thể bật CHI_CHAM_LAI để chấm CPU. Không chạy thêm lượt suy luận khi đã hoàn tất.
 - 52 kiểm thử CPU đạt, gồm mô phỏng 225 ảnh, phục hồi, chặn chạy lại và từ chối mã băm sai. Chưa chạy notebook 27 trên GPU. Chỉ dọn vòng 1 và 2 v2.4 sau khi xác minh thẻ trên GitHub.
 
+- G4 sau khóa. Đã xác minh thẻ v2.4 trên GitHub tại c04ac64. Trình kết nối Drive không hỗ trợ URL thư mục khi chuyển vào thùng rác và trả insufficientFilePermissions với training.pt của cả hai vòng. Chưa xóa tệp nào. Mỗi thư mục vẫn đủ tám tệp. Notebook CPU 27a_don_v24.ipynb trên main dành cho tài khoản sở hữu, đối chiếu mã băm ID, toàn bộ tệp, quyền sở hữu và trọng số vòng 3 trước khi chuyển hai thư mục vào thùng rác. Đã thử bằng API giả lập. Bước này độc lập với notebook 27.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

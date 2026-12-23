@@ -757,6 +757,13 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 - 22/12/2026 – 10.6c: Người làm chính xác nhận khóa v2.3 vòng 4 theo trung bình macro F1 hai val. Đối chiếu bảng 5 vòng, best.json, state.json, SHA-256 trên Drive và tokenizer v2. Vòng 1 dùng tài khoản Google thanhthanh23k, vòng 2–5 dùng tài khoản Google thứ hai, cùng GPU T4. Danh sách tám tệp vòng 1 do chủ sở hữu tự dọn sau nằm trong logs/donut_v23_owner_epoch_01.md.
 - Notebook 24 dùng thẻ v2.3, 1920 × 1440 (cao × rộng), giải mã tham lam, max_length 191. Một lượt C23 trên 115/41/39/30 ảnh, E4 dùng nhãn v2. Dùng lại dự đoán A/B cho R3 và giá trị nghiệp vụ v2.2 đã lưu. Cờ theo ngày bắt đầu lượt. Chưa có kết quả T4 của C23 tại thời điểm khóa. Người làm chính chạy notebook 24.
 
+#### 10.7a — Phân loại lỗi khớp tuyệt đối ngày 23/12/2026
+
+- Chạy CPU bằng `python -m src.phan_loai_loi_khop --root data/report107` trên 115 ảnh, 435 trường có nhãn gt_v1. Đã đối chiếu SHA-256 của C23 với logs/C23_predictions.json. Chỉ đọc dự đoán đã lưu. Không đổi bộ chấm.
+- Theo thứ tự đảo dòng / dấu câu và khoảng trắng / hoa thường và thanh / chứa nguyên chuỗi / nội dung / bỏ trống, C23 có 2/61/15/10/78/24, C21 có 1/64/14/8/77/27, C v1.0 có 3/65/12/11/80/34. Macro F1 chính thức → trần giả định nhóm 1–3 đúng lần lượt là 0,574693 → 0,756270, 0,574194 → 0,759700 và 0,548158 → 0,737109.
+- Sáu lượt đảo thứ tự thuộc bốn ảnh TOTAL_COST. Bản trích CSV gốc cục bộ chỉ gồm bốn ảnh liên quan. Một lượt C v1.0 có giao dọc 69,19% nhưng tâm y không đảo thứ tự trái phải. Không lượt nào đồng thời đạt 50% và đảo theo tâm y.
+- Hai tệp phan_loai_loi_khop.csv và .md trong results/ cục bộ, chưa tải lên Drive. Kiểm tra 586 dòng duy nhất, đối chiếu F1 trần bằng bộ chấm trong bộ nhớ, E0 12/12 và hai kiểm thử mới đều đạt.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

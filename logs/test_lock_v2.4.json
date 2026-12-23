@@ -1,0 +1,184 @@
+{
+  "tag": "v2.4",
+  "checkpoint": "models/donut_v24/epoch_03_d4d5de36bd3047f4962e3f3ea55e0603",
+  "selection": "mean_macro_f1",
+  "checkpoint_id": "d4d5de36bd3047f4962e3f3ea55e0603",
+  "epoch": 3,
+  "gradient_checkpointing": false,
+  "max_length": 193,
+  "metrics": {
+    "epoch": 3,
+    "loss": 0.08878044952638448,
+    "mc_cer": 0.1593844250251334,
+    "mc_macro_f1": 0.6013342993005572,
+    "mean_macro_f1": 0.6634449274280563,
+    "moi_cer": 0.1955104996379435,
+    "moi_macro_f1": 0.7255555555555555,
+    "train_seconds": 1463.1709749969996,
+    "val_seconds": 124.87218407700038
+  },
+  "signature": "c38c8ee867e8c7663046ad8357499dfce575418ce8739434b694ffff4e239bdc",
+  "size": [
+    1920,
+    1440
+  ],
+  "smoke": false,
+  "tokenizer": "v2 metaspace_never",
+  "decoding": "greedy",
+  "num_beams": 1,
+  "do_sample": false,
+  "batch_size": 1,
+  "warmup_val": 10,
+  "precision": "fp16",
+  "gpu": "Tesla T4",
+  "versions": {
+    "torch": "2.11.0+cu130",
+    "transformers": "5.20.2",
+    "tokenizers": "0.23.3",
+    "safetensors": "0.8.0",
+    "Pillow": "11.3.0",
+    "rapidfuzz": "3.14.7"
+  },
+  "training": "Donut v2.3 vòng 4, tiếp tục 3 vòng với nhãn gt_v2",
+  "splits": {
+    "test": 115,
+    "test_seen": 41,
+    "test_unseen": 39,
+    "e4": 30
+  },
+  "e4_labels": "v2",
+  "rule": "R3",
+  "flags": [
+    "tien_qua_nho",
+    "tien_lech",
+    "ngay_khong_hop_le",
+    "ngay_tuong_lai",
+    "ngay_lech",
+    "thieu_ngay",
+    "thieu_tien"
+  ],
+  "code_sha256": {
+    "src/v22_rules.py": "8d3c07bfedcfdf6bfdfd5e4c2b97f812faa98a963f064055c3e0c26e79df5266",
+    "src/normalize_business.py": "1b955e86f38191ece4c8cd0b8649294edd95d6accfad55282772e2a5cd96a612"
+  },
+  "sha256": {
+    "data/e4/test_image_v2.xlsx": "54a72d614abc645e63ff6bde71356338cdd71c4ee76f64439f674c2e0018deb5",
+    "data/gt/dieu_kien_test.csv": "a39d107678df86061f45adc5d18fb26e460449151b5bbd4c5e682e037658cfcd",
+    "data/gt/gt_moi_test_seen.jsonl": "b08c2fdce62e32a062704c9f22376c6d90179249eef9bb646cc22a0e3f8dbf6a",
+    "data/gt/gt_moi_test_unseen.jsonl": "600cc3a2765ea6a70604f8d43a74c98a0dd175edaddb726cd78d1285e800efa7",
+    "data/gt/gt_test_v1.jsonl": "131fd42a799434da7d0e03d2d13f8022cf8dea78ba0bb24d49a74db1b3be11a4",
+    "data/gt/gt_test_v2.jsonl": "31b82445562f276341305f2244a52946fdd7956d41374020944e8d5b8d1e663f",
+    "data/gt/gt_val_v2.jsonl": "63f4a800faa8cd6894b2d0498c0fb263d2cbd25c24d5682b31209efb6977f43a",
+    "data/splits/test.txt": "b2f23a1733fab05776ebd27a50b664345356b1d02fcfc1fcf11b2dc8009c5dec",
+    "data/splits/val.txt": "9816cd1219b0497fc513429e7fa0c03b858106f5c4995b38560669761aa1335c",
+    "logs/gt_moi_v1.json": "57d5891e8a2ca4e51f1c22704a5626db16f1bf86ddd3afea49c5a965d2e8c79d",
+    "logs/val_10_8.json": "fa769773114de05d5c9e838e96ff98ce62fe3cc1aacd80bf90a5766d028b6659",
+    "models/donut_v24/best.json": "939a380b6cb113f8bee7dd5fd0a96a5f74a2987ae0ddf72715487052eee5332b",
+    "models/donut_v24/epoch_03_d4d5de36bd3047f4962e3f3ea55e0603/config.json": "4922516dd9fb3b1c5a51785d134aff11d53409fa5d75e3b19a5e1f4b2a1a6b68",
+    "models/donut_v24/epoch_03_d4d5de36bd3047f4962e3f3ea55e0603/generation_config.json": "484e18c19dc3f55dd870fc672553fdaecdf66a4706e8a4312a3018c8d3fec953",
+    "models/donut_v24/epoch_03_d4d5de36bd3047f4962e3f3ea55e0603/model.safetensors": "96f38b10b9d358d74e69d8b915c66d61b11245d496da3dfb39905519864b81d9",
+    "models/donut_v24/epoch_03_d4d5de36bd3047f4962e3f3ea55e0603/processor_config.json": "c54e11fae9d8bcb6811db94788f493e3eb873c773aafc6f48246e6d86dec68af",
+    "models/donut_v24/epoch_03_d4d5de36bd3047f4962e3f3ea55e0603/state.json": "60521b92c87d186960f74cb435780b8268e6ee4d8ec83abe0ffbb07b800d8925",
+    "models/donut_v24/epoch_03_d4d5de36bd3047f4962e3f3ea55e0603/tokenizer.json": "27eddf37f6d4d4bc9f5fbe76cac3e5402cc06bd9b81da86462438c942eb90bf4",
+    "models/donut_v24/epoch_03_d4d5de36bd3047f4962e3f3ea55e0603/tokenizer_config.json": "167c1bb166a8b47d1ec44e627527dbb88d3cd10c18eca3ac22fb14f5d6847256",
+    "models/donut_v24/epoch_03_d4d5de36bd3047f4962e3f3ea55e0603/training.pt": "61e72e917a00241aea3e9f5183a06f9142af7a84f1e3201e7a42d099c146cbb9",
+    "preds/A_e4.jsonl": "b78809a71db15ecdedcd46cad066d23752a82ec63f87faf3ea6ff1ec2b9a7039",
+    "preds/A_moi.jsonl": "f5c740e9e2171af8a574f70d80c7b3568445d36be5bbdb8a1a5b7dee086b942e",
+    "preds/A_test.jsonl": "e4184bc6e93303373996c54870f716bb37fd132f03593a5c876187a3bc4c3a07",
+    "preds/B_e4.jsonl": "f23640c8c00545f1da2983c8488ef48aada1c66c1f89aa915ef03a0c4a7a0156",
+    "preds/B_moi.jsonl": "44929b9fce3c092484bcb283d354cd2fed10f447442916753726eb62baad94bb",
+    "preds/B_test.jsonl": "9bbd1c3678e67000722eb0862b95737801240565be2b8e1e31156c40b2a13374",
+    "preds/C21_e4.jsonl": "27209572ad4c9ebe111329af3426fba4d8f4d5517ede7373cd8d5c37aee75605",
+    "preds/C21_moi_test_seen.jsonl": "37126305563634681ceec25762324ffe8029de8f2cc9b4c1c568e8a7f2517e16",
+    "preds/C21_moi_test_unseen.jsonl": "fb572510b6753ce28f225d229808c4d8ce1533237b638acbaebc70af0ad0bd0c",
+    "preds/C21_test.jsonl": "be2c618bd6e7952077b9d11d73016c03be18e95c04f1693972d0777d8b7ed988",
+    "preds/C23_e4.jsonl": "afb96405d09d9a8431d11e56803d77eced01ff0369b4e96b292758a92f0a969c",
+    "preds/C23_moi_test_seen.jsonl": "9af2deac9070695ebc7134aa9132b40ea7cd09a4d0916d67d1de7284a7ea3031",
+    "preds/C23_moi_test_unseen.jsonl": "51cb161a7086126acaaca1c8a0c9687eae4900f3f756c4ddf90cfecd19e381d8",
+    "preds/C23_test.jsonl": "56d3b26c735c4d5ef1074a9224dc00d0b43063d319b3cbc5bde171e69c48a4ab",
+    "preds/C_e4.jsonl": "5badb8f5747e4ce1c87a12adde442a5cbf2a7652154b5f272d3160cfee3eb9e9",
+    "preds/C_moi.jsonl": "4b87dbb015da8c805c80e89fd6cb063b569755cd3f4c43b4dbd3d377cdf9ca5c",
+    "preds/C_test.jsonl": "e6ff6d5de772d1624f5c27685bcdb318193d77df83265c81fe11c05c0f37a2e9"
+  },
+  "validation": {
+    "changes": {
+      "mc": {
+        "SELLER": 0,
+        "ADDRESS": 12,
+        "TIMESTAMP": 10,
+        "TOTAL_COST": 7
+      },
+      "moi": {
+        "SELLER": 0,
+        "ADDRESS": 7,
+        "TIMESTAMP": 3,
+        "TOTAL_COST": 0
+      }
+    },
+    "rows": [
+      {
+        "run": "v23_04",
+        "labels": "v1",
+        "mc_macro_f1": 0.5891802341168921,
+        "moi_macro_f1": 0.7387820512820513,
+        "mean_macro_f1": 0.6639811426994717,
+        "mc_cer": 0.16927948104100704,
+        "moi_cer": 0.20837847598410977
+      },
+      {
+        "run": "v23_04",
+        "labels": "v2",
+        "mc_macro_f1": 0.5845180993272924,
+        "moi_macro_f1": 0.6642628205128205,
+        "mean_macro_f1": 0.6243904599200565,
+        "mc_cer": 0.169360451627871,
+        "moi_cer": 0.21252715423606083
+      },
+      {
+        "run": "v24_01",
+        "labels": "v2",
+        "mc_macro_f1": 0.5710265444915772,
+        "moi_macro_f1": 0.7544941471571907,
+        "mean_macro_f1": 0.6627603458243839,
+        "mc_cer": 0.1477843940917176,
+        "moi_cer": 0.17342505430847213
+      },
+      {
+        "run": "v24_02",
+        "labels": "v2",
+        "mc_macro_f1": 0.5877501920373349,
+        "moi_macro_f1": 0.7336538461538462,
+        "mean_macro_f1": 0.6607020190955906,
+        "mc_cer": 0.1562910834428892,
+        "moi_cer": 0.18682114409847936
+      },
+      {
+        "run": "v24_03",
+        "labels": "v2",
+        "mc_macro_f1": 0.6013342993005572,
+        "moi_macro_f1": 0.7255555555555555,
+        "mean_macro_f1": 0.6634449274280563,
+        "mc_cer": 0.1593844250251334,
+        "moi_cer": 0.1955104996379435
+      }
+    ],
+    "delta": 0.0390544675079998,
+    "threshold": 0.005,
+    "passed": true,
+    "labels": {
+      "gt_val_v1.jsonl": "721bb82caad5b9af8896ef9a9ea06c4daf3c04cdee7a9e386ec84860824c091c",
+      "gt_val_v2.jsonl": "63f4a800faa8cd6894b2d0498c0fb263d2cbd25c24d5682b31209efb6977f43a",
+      "gt_moi_val.jsonl": "6f9ade7124df244c324c7636a82dd472ba8bb1af2b6d3a5bf17949ccaf777124"
+    },
+    "moi_v2": "74c343bcd4635232a3f0dab6452889d8ecb219339adebfa37651ff169cef8e3f",
+    "checkpoints": {
+      "v23_04": "65bd59fb54224bad9907e0f9f0373736",
+      "v24_01": "2ef399208b624b86ac0b76b0eebceb09",
+      "v24_02": "0a31452f60b545e5a21e739e31d90712",
+      "v24_03": "d4d5de36bd3047f4962e3f3ea55e0603"
+    },
+    "verdict": "ĐẠT ngưỡng khóa v2.4 vòng 3"
+  },
+  "decision_commit": "1fa2f41",
+  "review_sha256": "63517b8a9f5f1e9fbd0a7bc21d28f56100e159ad0f82ca952c5551392cb7ccb9"
+}

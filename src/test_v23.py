@@ -70,7 +70,7 @@ def verify(root, torch):
     return commit, lock
 
 
-def targets(root, lock):
+def targets(root, lock, *, check_images=True):
     groups = {"test": load_jsonl(root/"data/gt/gt_test_v1.jsonl"), **verified_gt(root)}
     if groups["test"].keys() != set((root/"data/splits/test.txt").read_text(encoding="utf-8-sig").split()):
         raise ValueError("Sai danh sách MC-OCR.")
@@ -80,12 +80,12 @@ def targets(root, lock):
         raise ValueError("Khác số ảnh đã khóa.")
     for split, rows in groups.items():
         folder = root/FOLDERS[suffix(split)]
-        if any(Path(k).name != k or not (folder/k).is_file() for k in rows):
+        if any(Path(k).name != k or (check_images and not (folder/k).is_file()) for k in rows):
             raise ValueError(f"Thiếu ảnh tiền xử lý {split}.")
     return groups
 
 
-def predictor(root, lock, torch):
+def predictor(root, lock, torch, method="C23"):
     model, processor, size, length = load_checkpoint(root/lock["checkpoint"])
     if list(size) != lock["size"] or length != lock["max_length"]:
         raise ValueError("Sai cấu hình suy luận.")
@@ -97,14 +97,14 @@ def predictor(root, lock, torch):
         return (fields, [], None) if ok else (dict.fromkeys(FIELDS), [], "parse_fail")
 
     warm = (root/"data/splits/val.txt").read_text(encoding="utf-8-sig").split()
-    warm_model(warm, "C23", lambda k: predict(root/"data/images_pre", k), sync)
-    return lambda folder, key: next(measured_rows([key], "C23", lambda k: predict(folder, k), sync))
+    warm_model(warm, method, lambda k: predict(root/"data/images_pre", k), sync)
+    return lambda folder, key: next(measured_rows([key], method, lambda k: predict(folder, k), sync))
 
 
-def collect(root, split, truth, get_predictor):
-    path = root/output(split)
+def collect(root, split, truth, get_predictor, method="C23"):
+    path = root/f"preds/{method}_{suffix(split)}.jsonl"
     if not path.exists():
-        directory = root/PROGRESS/split
+        directory = root/f"preds/{method}_progress"/split
         directory.mkdir(parents=True, exist_ok=True)
         rows = []
         for key in truth:
@@ -122,15 +122,15 @@ def collect(root, split, truth, get_predictor):
                         continue
                 if row is None:
                     # Không thể biết GPU đã chạy xong chưa. Giữ ảnh lỗi thay vì suy luận lần hai.
-                    row = dict(image_id=key, method="C23", fields=dict.fromkeys(FIELDS),
+                    row = dict(image_id=key, method=method, fields=dict.fromkeys(FIELDS),
                                boxes=[], latency_ms=None, error="interrupted_before_save")
                     print("Ngắt khi xử lý", key, "giữ ảnh lỗi, không chạy lại.", flush=True)
             else:
                 infer = get_predictor()
                 with claim.open("xb") as f:
-                    f.write(b"C23")
+                    f.write(method.encode())
                 row = infer(root/FOLDERS[suffix(split)], key)
-            if row["image_id"] != key or row["method"] != "C23" or row["boxes"] != []:
+            if row["image_id"] != key or row["method"] != method or row["boxes"] != []:
                 raise ValueError(f"Sai dự đoán đã lưu {key}.")
             cleaned_fields(row, key)
             if row["error"] != "interrupted_before_save" and not isinstance(row["latency_ms"], (int, float)):
@@ -143,7 +143,7 @@ def collect(root, split, truth, get_predictor):
                 print(split, len(rows), "/", len(truth), flush=True)
         publish(path, b"".join(rows))
     pred = load_jsonl(path)
-    validate_method(pred, "C23")
+    validate_method(pred, method)
     paired_images(truth, pred)
     return pred
 

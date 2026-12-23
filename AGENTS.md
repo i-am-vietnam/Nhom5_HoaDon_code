@@ -803,6 +803,22 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
   - Tái tạo đúng chữ ký dữ liệu v2.4 của cả ba vòng `c38c8ee867e8c7663046ad8357499dfce575418ce8739434b694ffff4e239bdc`.
 - G2 đã commit luật ở 1fa2f41. G3 chưa có dự đoán val từng ảnh của bốn bản, chỉ có điểm trong logs/donut_v23_epoch_04.json và logs/donut_v24_epoch_0{1,2,3}.json. Tất cả checkpoint còn trên Drive. Notebook 26_val_v24.ipynb cần chạy T4, giải mã tham lam 1920 × 1440, giới hạn v2.3 là 191, v2.4 là 193 theo state. Tái dùng từng tập đã lưu dưới preds/val_10_8/. Ghi results/val_10_8.csv và logs/val_10_8.json sau khi đối chiếu đủ nhật ký. Nếu đã có dự đoán, chạy CPU bằng python -m src.compare_val_108 --root <thư mục dữ liệu>. Đã qua 21 kiểm thử CPU. Chờ BAO CAO thật để hoàn tất G4. Chưa kết luận, chưa khóa, chưa chạy test hay dọn bản lưu.
 
+#### 10.8 G4 và 10.9 — khóa v2.4 ngày 23/12/2026
+
+Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật ký. TB trên nhãn v2 tăng 0,0390544675079998, đạt ngưỡng 0,005 đã commit ở 1fa2f41.
+
+| Phiên bản | Nhãn val | MC F1 | Mới F1 | TB | MC CER | Mới CER |
+|---|---|---:|---:|---:|---:|---:|
+| v2.3 vòng 4 | v1 | 0,589180 | 0,738782 | 0,663981 | 0,169279 | 0,208378 |
+| v2.3 vòng 4 | v2 | 0,584518 | 0,664263 | 0,624390 | 0,169360 | 0,212527 |
+| v2.4 vòng 1 | v2 | 0,571027 | 0,754494 | 0,662760 | 0,147784 | 0,173425 |
+| v2.4 vòng 2 | v2 | 0,587750 | 0,733654 | 0,660702 | 0,156291 | 0,186821 |
+| v2.4 vòng 3 | v2 | 0,601334 | 0,725556 | 0,663445 | 0,159384 | 0,195510 |
+
+- Người làm chính xác nhận khóa v2.4 vòng 3. Biên bản `logs/test_lock_v2.4.json`, trọng số `models/donut_v24/epoch_03_d4d5de36bd3047f4962e3f3ea55e0603`. T4, FP16, 1920 × 1440, giải mã tham lam, giới hạn 193, mỗi lượt một ảnh, làm nóng 10 ảnh val.
+- Notebook 27_test_v24.ipynb kiểm tra thẻ, dữ liệu, mã băm và môi trường. Khi thiếu gt_test_v2 trên Drive, tái tạo từ phiếu G4 và chỉ ghi nếu khớp SHA-256 của 10.7b. Đã kiểm tra tái tạo cục bộ. Một lượt trên 115/41/39/30 ảnh. Dùng hai bộ nhãn MC-OCR cho cùng dự đoán, kể cả E3 và hai bảng cờ R3 riêng trên 225 ảnh. E4 dùng nhãn v2. Xuất results/bang_tong_hop_buoi2_v24.md. Sau khi có logs/C24_predictions.json, có thể bật CHI_CHAM_LAI để chấm CPU. Không chạy thêm lượt suy luận khi đã hoàn tất.
+- 52 kiểm thử CPU đạt, gồm mô phỏng 225 ảnh, phục hồi, chặn chạy lại và từ chối mã băm sai. Chưa chạy notebook 27 trên GPU. Chỉ dọn vòng 1 và 2 v2.4 sau khi xác minh thẻ trên GitHub.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

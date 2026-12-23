@@ -772,6 +772,25 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 
 - G4, đường dẫn nhận phiếu sau khi nhóm điền trên Drive bằng Office và tải về là `sheets/kiem_tra_gt_v2_test.xlsx` tính từ gốc repo. Khi viết `src/apply_gt_v2.py` ở phần 3, mặc định đọc đúng đường dẫn này trên máy, độc lập với thư mục dữ liệu cục bộ `data/gtv2`. Bản nháp có phân công kiểm chéo khác đã đổi tên thành `data/gtv2/sheets/kiem_tra_gt_v2_test_khong_dung.xlsx`. Không dùng bản nháp.
 
+#### 10.7b — 23/12/2026, hoàn tất G4, chấm song song và chuẩn bị v2.4
+
+- Sau khi người làm chính xác nhận đã điền, bản cục bộ vẫn trống. Đã lấy phiếu Office trên Drive về `sheets/kiem_tra_gt_v2_test.xlsx`, giữ bản trống với hậu tố `_trong_khong_dung`. Đủ 263/263 dòng chính, 53/53 dòng chéo đồng ý cả kết luận và giá trị sau quy ước (100%). Không có bất đồng. Mẫu gồm 233 dòng khác dự đoán và 30 đối chứng, trong đó 2 đối chứng được sửa. Không suy rộng tỷ lệ sai ra toàn bộ tập.
+- Chạy CPU `python -m src.apply_gt_v2 --root data/gtv2`. Dùng bản val đầy đủ có polygon. Đầu ra cục bộ trong data/gtv2, kèm logs/gt_v2.json ghi mã băm và thống kê. Sao chép nhãn và bảng ra data/gt/gt_{train,val,test}_v2.jsonl và results/{bang_gt_v2,loai_sua_gt_v2,chi_tiet_sua_gt_v2}.csv tại gốc repo. Giữ nguyên box, polygon và văn bản hộp gốc. Không thay gt_v1 hay dự đoán, không suy luận lại.
+- Người kiểm sửa 115 trường trên 80 ảnh, theo SELLER/ADDRESS/TIMESTAMP/TOTAL_COST lần lượt 13/47/19/36. Phân loại theo chênh lệch chuỗi với nhãn sau quy ước bằng luật 10.7a, thêm 4 trường thiếu nhãn. Có 61 nội dung, 29 dấu câu/khoảng trắng, 11 hoa thường/dấu thanh, 6 chứa nguyên chuỗi, 4 đảo thứ tự. Sau cả hai bước, 130 trường khác v1, 439 trường có nhãn, 104 ảnh đủ bốn trường.
+- Bộ chấm gốc so dự đoán thô với từng phiên bản nhãn. R3 của v2.2 và bản kết hợp v2.3 trùng lần lượt C21 và C23 ở cả 115/115 bản ghi thô đã xuất. Đã đối chiếu độc lập cả 14 macro F1.
+
+| Bản | Macro F1 v1 | Macro F1 v2 | CER v1 | CER v2 | EM v2 | Đúng cả phiếu v2 |
+|---|---:|---:|---:|---:|---:|---:|
+| A | 0,1679 | 0,1946 | 0,4621 | 0,4449 | 0,1936 | 0/104 |
+| B | 0,2356 | 0,2827 | 0,2389 | 0,2181 | 0,2802 | 0/104 |
+| C | 0,5482 | 0,5885 | 0,2115 | 0,2022 | 0,5649 | 7/104 |
+| C21 | 0,5742 | 0,6184 | 0,1718 | 0,1566 | 0,6014 | 10/104 |
+| C23 | 0,5747 | 0,6490 | 0,1682 | 0,1471 | 0,6333 | 15/104 |
+| v2.2 | 0,5742 | 0,6184 | 0,1718 | 0,1566 | 0,6014 | 10/104 |
+| v2.3 kết hợp | 0,5747 | 0,6490 | 0,1682 | 0,1471 | 0,6333 | 15/104 |
+
+- Chuẩn bị notebook 25_v24.ipynb, chưa chạy GPU. Xác minh chữ ký dữ liệu v2.3. Khởi tạo bằng trọng số vòng 4, tối ưu mới, 1920 × 1440, cùng tăng cường ảnh. 924 ảnh MC-OCR và (134 + 304) ảnh mới lấy hai lần. Áp dụng R-a/R-b cho cả hai tập học và hai val (116, 25). Tự tạo train/val v2 trên Drive nếu thiếu. Chọn vòng có trung bình macro F1 hai val cao nhất trong 3 vòng, giữ mọi bản lưu v2.4. Đã qua 46 kiểm thử CPU, gồm mô phỏng ngắt và tiếp tục. Mặc định TIEP_TUC=False, RESUME=False chỉ thử 20 ảnh. Chờ kết quả thử và duyệt G2 trước khi học đầy đủ.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

@@ -187,7 +187,8 @@ def rotate(torch, root, history, *, just_checked=False):
             remove_checkpoint(root, folder, strict=True)
 
 
-def fit(torch, root, lock, data, size, use_gc, smoke, history):
+def fit(torch, root, lock, data, size, use_gc, smoke, history, *,
+        epochs=EPOCHS, project=PROJECT, after_epoch=rotate):
     mc, new, val, signature = data
     keys = samples(mc, new, smoke)
     model, processor, _, length = load_checkpoint(history[-1][0] if history else root/lock["checkpoint"])
@@ -200,7 +201,7 @@ def fit(torch, root, lock, data, size, use_gc, smoke, history):
         raise ValueError("Đích vượt ngữ cảnh, không tự cắt.")
     model.to("cuda")
     optimizer = torch.optim.AdamW(model.parameters(), lr=1.5e-5, foreach=False)
-    warmup = math.ceil(.05*math.ceil(len(keys)/BATCH)*(1 if smoke else EPOCHS))
+    warmup = math.ceil(.05*math.ceil(len(keys)/BATCH)*(1 if smoke else epochs))
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: min(1., (step+1)/warmup))
     scaler = torch.amp.GradScaler("cuda")
     if history:
@@ -219,9 +220,9 @@ def fit(torch, root, lock, data, size, use_gc, smoke, history):
         for key in sorted(set(keys)):
             source = "data/moi/images_pre" if key in new else "data/images_pre"
             shutil.copyfile(root/source/key, folder/key)
-        if smoke:
+        if smoke and project == PROJECT:
             examples(root, folder, keys)
-        for epoch in range(len(history)+1, 2 if smoke else EPOCHS+1):
+        for epoch in range(len(history)+1, 2 if smoke else epochs+1):
             if not smoke:
                 require_space(drive_space(root), history[-1][0] if history else None)
             torch.cuda.synchronize()
@@ -248,11 +249,11 @@ def fit(torch, root, lock, data, size, use_gc, smoke, history):
             metrics["mean_macro_f1"] = mean([metrics["mc_macro_f1"], metrics["moi_macro_f1"]])
             state = dict(epoch=epoch, checkpoint_id=uuid4().hex, size=list(size), max_length=length,
                          signature=signature, metrics=metrics, smoke=False, gradient_checkpointing=use_gc)
-            path = checkpoint(torch, root/PROJECT, model, processor, optimizer, scheduler, scaler, state,
+            path = checkpoint(torch, root/project, model, processor, optimizer, scheduler, scaler, state,
                               space_available=lambda: drive_space(root))
             history.append((path, state))
             print("BAO CAO", path, metrics, flush=True)
-            rotate(torch, root, history, just_checked=True)
+            after_epoch(torch, root, history, just_checked=True)
 
 
 def probe(torch, root, lock, data):

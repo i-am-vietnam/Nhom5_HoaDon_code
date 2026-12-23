@@ -764,6 +764,12 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 - Sáu lượt đảo thứ tự thuộc bốn ảnh TOTAL_COST. Bản trích CSV gốc cục bộ chỉ gồm bốn ảnh liên quan. Một lượt C v1.0 có giao dọc 69,19% nhưng tâm y không đảo thứ tự trái phải. Không lượt nào đồng thời đạt 50% và đảo theo tâm y.
 - Hai tệp phan_loai_loi_khop.csv và .md trong results/ cục bộ, chưa tải lên Drive. Kiểm tra 586 dòng duy nhất, đối chiếu F1 trần bằng bộ chấm trong bộ nhớ, E0 12/12 và hai kiểm thử mới đều đạt.
 
+#### 10.7b — 23/12/2026, dừng G4 sau phần 1–2
+
+- Đối chiếu trường nhãn với Drive cho 924/116/115 ảnh. Train dùng gt_train.jsonl, val/test dùng gt_*_v1.jsonl. Chạy CPU `python -m src.gt_v2_rules --root data/gtv2`. R-a giữ giờ 12:30 và dấu phân cách số. R-b dùng lại review_audit.tone_style ngày 12/12. Số trường đổi R-a / R-b / hợp lần lượt là train 172/71/242, val 21/8/29, test 19/9/27. Không sửa clean, nhãn hay dự đoán đã lưu.
+- Phiếu chính thức trên máy là `sheets/kiem_tra_gt_v2_test.xlsx` tại gốc repo. Dùng src.export_gt_v2, ánh xạ links.json từ data/report10. Đã xác minh 115 liên kết ảnh. Xét 460 cặp kể cả nhãn vắng, lấy 233 cặp khác ít nhất một bản C/C21/C23 sau quy ước và 30 đối chứng ngẫu nhiên seed 42. 263 dòng thuộc 112 ảnh. Dự đoán gốc F–J ẩn. Kiểm chéo độc lập trên trang kiem_cheo, ghép bằng image_id và truong. Thành, Hậu, Ly mỗi người 66 chính + 13 chéo, Trà 65 + 14. Tổng 53 dòng chéo. Đã kiểm tra đọc lại phiếu và 3 kiểm thử mới.
+- Chờ nhóm điền cả hai trang. Sau G4 mới làm phần 3, kiểm tra giá trị bắt buộc, dừng khi bất đồng, xuất nhãn song song, chấm dự đoán đã lưu của cả 7 phương pháp trên hai bản nhãn. Sau đó chuẩn bị phần 4 theo yêu cầu, chưa chạy huấn luyện v2.4.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

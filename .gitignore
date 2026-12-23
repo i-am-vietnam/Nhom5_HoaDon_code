@@ -29,3 +29,12 @@ Claude outputs/
 *.xlsx
 *.jsonl
 sheets/
+
+# Bộ dữ liệu ngoài và biên bản riêng của bước 10.11
+Du_lieu_thay/
+thay_data/
+thay_10_11/
+*.rar
+*.csv
+logs/thay*.json
+BAO_CAO_10_11.md

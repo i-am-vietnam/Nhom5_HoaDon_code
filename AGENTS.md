@@ -828,6 +828,13 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - MC gt_v2, C23 → C24 khớp TIMESTAMP 72 → 75 trên 110 nhãn nhưng đúng ngày 89 → 85 trên 99 nhãn. Ba mẫu có gạch nối sát giờ sau năm bị DATE từ chối. Tiền 99 → 94 trên 109 nhãn, mất 5 ca chỉ còn từ khóa và 2 ca sai số, thêm 2 ca gồm một ca khớp 0 do chỉ lấy cụm 000 cuối. Chi tiết 15 ảnh trong results/10_10_ngay_tien.csv.
 - T4 FP16, batch 1, làm nóng 10 ảnh val, cùng cách đo, giới hạn 191/193 token. TB MC tăng 1619,9 → 1979,3 ms/ảnh. 35/37 ảnh trùng bốn chuỗi chậm hơn. Không có đo lặp cùng phiên hoặc số token thực sinh để quy nguyên nhân. Đã qua 56 kiểm thử CPU.
 
+#### 10.11 — 23/12/2026, đã chuẩn bị đánh giá trên dữ liệu thầy, chờ chạy T4
+
+- Notebook `28_thay_test.ipynb` dùng lối tắt MyDrive/Du_lieu_thay, xác minh mã thư mục bằng SHA-256. Chỉ chép hai CSV, test.rar và reality.rar về /content. Không giải nén train.rar, không huấn luyện, không thay kết quả cũ.
+- Đã tái tạo đúng chữ ký dữ liệu v2.4 từ bản cục bộ. Lọc tên theo 135 ảnh đợt 1 (kể cả 00004583), 25 val và 304 ảnh học đợt 2, kiểm thêm mẫu chạy thử. Đối chiếu nội dung cả nhãn cũ và v2. Khi đủ hai tên cửa hàng dùng CER ≤ 0,5 của moi_filter, khi thiếu tên dùng ngày và tiền. dHash cách ≤ 6 chỉ cảnh báo. Không loại vì nằm trong test nhóm. Bảng mở rộng v1.0 chỉ loại trùng nội dung MC train/val.
+- Một phiên T4, Run All. Cố định thẻ v1.0, v2.3, v2.4 và kiểm SHA-256 trước suy luận. A chạy CPU, B và C chạy T4. R3 ghép A/B/C24, tính thời gian bằng tổng ba bản. Nếu ngắt phải dừng phiên cũ trước khi tiếp tục cùng mã. Giữ lỗi ảnh đã cấp lượt nhưng chưa lưu. Nhật ký logs/thay_data.json, thay_started.json, thay_done.json.
+- Đã thử CPU với ảnh giả và mô phỏng giải nén, cả hai nhánh Reality. Chưa mở RAR thật, chưa chạy GPU. Chờ người chạy gửi BAO CAO. Notebook tự xuất results/BAO_CAO_10_11.md, results/thay_test_*.csv và exports/thay_reality_* trên Drive. Không công bố ảnh hay thông tin cá nhân.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

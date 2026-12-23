@@ -770,6 +770,8 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 - Phiếu chính thức trên máy là `sheets/kiem_tra_gt_v2_test.xlsx` tại gốc repo. Dùng src.export_gt_v2, ánh xạ links.json từ data/report10. Đã xác minh 115 liên kết ảnh. Xét 460 cặp kể cả nhãn vắng, lấy 233 cặp khác ít nhất một bản C/C21/C23 sau quy ước và 30 đối chứng ngẫu nhiên seed 42. 263 dòng thuộc 112 ảnh. Dự đoán gốc F–J ẩn. Kiểm chéo độc lập trên trang kiem_cheo, ghép bằng image_id và truong. Thành, Hậu, Ly mỗi người 66 chính + 13 chéo, Trà 65 + 14. Tổng 53 dòng chéo. Đã kiểm tra đọc lại phiếu và 3 kiểm thử mới.
 - Chờ nhóm điền cả hai trang. Sau G4 mới làm phần 3, kiểm tra giá trị bắt buộc, dừng khi bất đồng, xuất nhãn song song, chấm dự đoán đã lưu của cả 7 phương pháp trên hai bản nhãn. Sau đó chuẩn bị phần 4 theo yêu cầu, chưa chạy huấn luyện v2.4.
 
+- G4, đường dẫn nhận phiếu sau khi nhóm điền trên Drive bằng Office và tải về là `sheets/kiem_tra_gt_v2_test.xlsx` tính từ gốc repo. Khi viết `src/apply_gt_v2.py` ở phần 3, mặc định đọc đúng đường dẫn này trên máy, độc lập với thư mục dữ liệu cục bộ `data/gtv2`. Bản nháp có phân công kiểm chéo khác đã đổi tên thành `data/gtv2/sheets/kiem_tra_gt_v2_test_khong_dung.xlsx`. Không dùng bản nháp.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

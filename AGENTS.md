@@ -796,6 +796,13 @@ Phân tích từ dự đoán đã lưu. C21 có 23 trường đúng ngày và 48
 - So sánh v2.4 vòng 3 với v2.3 vòng 4 trên đúng hai bộ nhãn val của v2.4 (116 ảnh MC-OCR và 25 ảnh mới). Mỗi bản có TB = (macro F1 MC-OCR + macro F1 mới) / 2, dùng số chưa làm tròn. Khóa v2.4 vòng 3 khi và chỉ khi TB v2.4 vòng 3 trừ TB v2.3 vòng 4 đạt ít nhất 0,005. Không đổi vòng, không dùng CER làm tiêu chí phụ.
 - Đối chiếu kết quả tái chấm với nhật ký cả ba vòng v2.4 và mốc v2.3 trên nhãn cũ trước khi kết luận. Nếu đạt, chuẩn bị notebook test rồi chờ xác nhận. Nếu không đạt, ghi kết quả âm trên val, không khóa. Bước 10.8 không chạy test. Giữ v2.3 và vòng 3 v2.4, chỉ xem xét dọn vòng 1–2 v2.4 sau quyết định G4 và theo cổng xóa Drive.
 
+- G1 đã kiểm chứng ngày 23/12/2026. Mã băm SHA-256 của các tệp trong data/gt/ và nhãn mới được tạo trong bộ nhớ như sau.
+  - MC cũ gt_val_v1.jsonl `721bb82caad5b9af8896ef9a9ea06c4daf3c04cdee7a9e386ec84860824c091c`.
+  - MC mới gt_val_v2.jsonl `63f4a800faa8cd6894b2d0498c0fb263d2cbd25c24d5682b31209efb6977f43a`. Đổi SELLER/ADDRESS/TIMESTAMP/TOTAL_COST lần lượt 0/12/10/7.
+  - Tập mới gt_moi_val.jsonl `6f9ade7124df244c324c7636a82dd472ba8bb1af2b6d3a5bf17949ccaf777124`. Sau revised(..., {}) trong bộ nhớ, băm theo labels_bytes được `74c343bcd4635232a3f0dab6452889d8ecb219339adebfa37651ff169cef8e3f`. Đổi 0/7/3/0.
+  - Tái tạo đúng chữ ký dữ liệu v2.4 của cả ba vòng `c38c8ee867e8c7663046ad8357499dfce575418ce8739434b694ffff4e239bdc`.
+- G2 đã commit luật ở 1fa2f41. G3 chưa có dự đoán val từng ảnh của bốn bản, chỉ có điểm trong logs/donut_v23_epoch_04.json và logs/donut_v24_epoch_0{1,2,3}.json. Tất cả checkpoint còn trên Drive. Notebook 26_val_v24.ipynb cần chạy T4, giải mã tham lam 1920 × 1440, giới hạn v2.3 là 191, v2.4 là 193 theo state. Tái dùng từng tập đã lưu dưới preds/val_10_8/. Ghi results/val_10_8.csv và logs/val_10_8.json sau khi đối chiếu đủ nhật ký. Nếu đã có dự đoán, chạy CPU bằng python -m src.compare_val_108 --root <thư mục dữ liệu>. Đã qua 21 kiểm thử CPU. Chờ BAO CAO thật để hoàn tất G4. Chưa kết luận, chưa khóa, chưa chạy test hay dọn bản lưu.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

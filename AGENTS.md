@@ -821,6 +821,13 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 
 - G4 sau khóa. Đã xác minh thẻ v2.4 trên GitHub tại c04ac64. Trình kết nối Drive không hỗ trợ URL thư mục khi chuyển vào thùng rác và trả insufficientFilePermissions với training.pt của cả hai vòng. Chưa xóa tệp nào. Mỗi thư mục vẫn đủ tám tệp. Notebook CPU 27a_don_v24.ipynb trên main dành cho tài khoản sở hữu, đối chiếu mã băm ID, toàn bộ tệp, quyền sở hữu và trọng số vòng 3 trước khi chuyển hai thư mục vào thùng rác. Đã thử bằng API giả lập. Bước này độc lập với notebook 27.
 
+#### 10.10 — Chấm bổ sung sau khi xem test, 23/12/2026
+
+- CPU `python -m src.supplement_v24 --root data/diag110`. Đối chiếu SHA-256 với hai bản khóa và nhật ký hoàn tất. Chỉ dùng dự đoán và giá trị kết hợp đã lưu, giữ nguyên bảng chính gt_moi_v1, E4 v2, bộ chấm và chuẩn hóa. Bảng bổ sung trên máy trong results/BAO_CAO_10_10.md và results/10_10_*.csv. Nhãn song song trong data/gt/gt_moi_test_{seen,unseen}_v2.jsonl và data/e4/gt_e4_v2q.jsonl.
+- R-a/R-b đổi 0/15/3/0 trường SELLER/ADDRESS/TIMESTAMP/TOTAL_COST trên 41 ảnh đã thấy, 0/0/14/1 trên 39 ảnh chưa thấy. E4 không đổi. Đã thấy, macro F1 C23/C24 trên nhãn cũ 0,9878/0,8902, chấm bổ sung 0,8841/0,9939. C24 khớp thêm 14 địa chỉ và 3 thời điểm, C23 mất 14 và 3. Chưa thấy, macro F1 bổ sung C23/C24 0,1971/0,2548.
+- MC gt_v2, C23 → C24 khớp TIMESTAMP 72 → 75 trên 110 nhãn nhưng đúng ngày 89 → 85 trên 99 nhãn. Ba mẫu có gạch nối sát giờ sau năm bị DATE từ chối. Tiền 99 → 94 trên 109 nhãn, mất 5 ca chỉ còn từ khóa và 2 ca sai số, thêm 2 ca gồm một ca khớp 0 do chỉ lấy cụm 000 cuối. Chi tiết 15 ảnh trong results/10_10_ngay_tien.csv.
+- T4 FP16, batch 1, làm nóng 10 ảnh val, cùng cách đo, giới hạn 191/193 token. TB MC tăng 1619,9 → 1979,3 ms/ảnh. 35/37 ảnh trùng bốn chuỗi chậm hơn. Không có đo lặp cùng phiên hoặc số token thực sinh để quy nguyên nhân. Đã qua 56 kiểm thử CPU.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

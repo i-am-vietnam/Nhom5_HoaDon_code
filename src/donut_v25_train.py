@@ -26,6 +26,9 @@ LOCK = CODE/"logs/test_lock_v2.4.json"
 PROJECT = "models/donut_v25"
 THRESHOLD = 0.6684
 PROBE = "logs/donut_v25_smoke.json"
+REVIEW = BASE/"review_g3_10_13f.json"
+TRAIN_TEACHER = BASE/"train_teacher_10_13f.jsonl"
+TRAIN_MC = BASE/"train_mc_10_13f.jsonl"
 
 
 def masked_example(tokenizer, ids, start, fields=("SELLER", "ADDRESS")):
@@ -59,13 +62,15 @@ def report_forms(root, payload):
     for warning in payload["canh_bao"][:10]:
         print("CẢNH BÁO", warning)
     if payload["canh_bao"]:
-        print("Toàn bộ cảnh báo trong data/v25/review_g3.json")
+        print("Toàn bộ cảnh báo trong", REVIEW)
     for kind in ("mc", "thay"):
         errors = payload[f"{kind}_sai_kieu"]
         if errors:
-            path = root/f"results/v25_{kind}_sai_kieu.csv"
+            path = root/f"results/v25_{kind}_sai_kieu_10_13f.csv"
             publish(path, csv_content(errors))
             print(kind, len(errors), "ô sai kiểu, danh sách ở", path)
+    print(payload["quyet_dinh"])
+    print("Phiên bản phiếu", payload["revisions"])
     print("BAO CAO G3", payload["summary"])
 
 
@@ -81,23 +86,30 @@ def prepare(root, service=None):
     plan, skip = distribute(plan, suspects, raw)
     if (len(skip), len(plan["auto"]), len(plan["thay"]), len(plan["mc"])) != (214, 741, 415, 908):
         raise ValueError("Sai số lượng sau duyệt G3")
-    frozen = root/BASE/"review_g3.json"
+    frozen = root/REVIEW
     if service is not None and not frozen.exists():
-        books, revisions = snapshot(service)
+        books, revisions, read_time = snapshot(service)
         accepted, edits, masks, summary, audit = reconcile(plan, books)
         from .moi_filter import fingerprint
         from .preprocess import read_image
         codes = ((k, (fingerprint(read_image(root/BASE/"jpeg"/k)),
                       fingerprint(read_image(root/IMAGE/k)))) for k in candidates)
         summary["dhash_noi_bo"] = internal_matches(codes, {r["image_id"] for r in suspects})
-        payload = dict(version="10.13e", **audit, accepted=accepted, edits=[[k, f, v] for (k, f), v in edits.items()],
-                       masks=masks, summary=summary, revisions=revisions, excluded=sorted(skip))
+        decision = (f"Lùi giờ chốt phiếu huấn luyện v2.5 từ 14:00 sang {read_time.isoformat()} "
+                    "vì nhóm hoàn thành phiếu MC sau 14:00; quyết định trước khi huấn luyện, "
+                    "không liên quan nhãn test.")
+        payload = dict(version="10.13f", **audit, accepted=accepted, edits=[[k, f, v] for (k, f), v in edits.items()],
+                       masks=masks, summary=summary, revisions=revisions, thoi_diem_doc=read_time.isoformat(),
+                       quyet_dinh=decision, excluded=sorted(skip))
         publish(frozen, json_bytes(payload))
     if not frozen.exists():
         raise ValueError("Chạy ô đọc phiếu G3 trước khi huấn luyện")
     payload = json.loads(frozen.read_bytes())
-    if payload.get("version") != "10.13e":
+    if payload.get("version") != "10.13f":
         raise ValueError("Bản chốt G3 cũ. Không ghi đè hoặc huấn luyện bằng quy tắc cũ.")
+    publish(root/"logs/v25_chot_phieu_10_13f.json", json_bytes(dict(
+        thoi_diem_doc=payload["thoi_diem_doc"], quyet_dinh=payload["quyet_dinh"],
+        revisions=payload["revisions"], summary=payload["summary"])))
     report_forms(root, payload)
     edits = {(k, f): v for k, f, v in payload["edits"]}
     teacher = teacher_records(plan, raw, payload)
@@ -130,11 +142,15 @@ def prepare(root, service=None):
             raise ValueError(f"Sai ảnh {k}")
     if not teacher or set(teacher) & (mc.keys() | new.keys()):
         raise ValueError("Trùng hoặc thiếu dữ liệu thầy")
-    publish(root/BASE/"excluded_after_review.json", json_bytes(excluded))
-    publish(root/BASE/"train_teacher.jsonl", b"".join(json_bytes(teacher[k]) for k in sorted(teacher)))
-    publish(root/BASE/"train_mc.jsonl", b"".join(json_bytes(mc[k]) for k in sorted(mc)))
+    counts = dict(TU_DONG=sum(k in plan["auto"] for k in excluded),
+                  NHAN_DUNG=sum(k in payload["accepted"] for k in excluded))
+    publish(root/BASE/"excluded_after_review_10_13f.json", json_bytes(excluded))
+    publish(root/TRAIN_TEACHER, b"".join(json_bytes(teacher[k]) for k in sorted(teacher)))
+    publish(root/TRAIN_MC, b"".join(json_bytes(mc[k]) for k in sorted(mc)))
     signature = sha256(json_bytes(["v2.5", digest(LOCK), mc, new, teacher, val, SIZE, EPOCHS, THRESHOLD])).hexdigest()
-    print("MC", len(mc), "mới", len(new), "× 2, thầy", len(teacher), "loại sau sửa", len(excluded))
+    print("MC", len(mc), "mới", len(new), "× 2, thầy", len(teacher),
+          "loại sau đối chiếu lại nội dung", len(excluded), counts)
+    print("Loại nếu ngày và tiền C24 trùng tập tham chiếu, tên cửa hàng thỏa điều kiện khi có.")
     return (mc, new, val, signature), teacher
 
 
@@ -194,7 +210,7 @@ def train(torch, root, full, resume):
     summary = dict(checkpoint=path.relative_to(root).as_posix(), threshold=THRESHOLD, eligible=passed,
                    versions=lock["versions"], tag="v2.5", rule="R3", batch_size=1, warmup=10,
                    sha256={p.name: digest(p) for p in path.iterdir() if p.is_file()},
-                   teacher=digest(root/BASE/"train_teacher.jsonl"), **state)
+                   teacher=digest(root/TRAIN_TEACHER), **state)
     publish(project/"best.json", json_bytes(summary))
     print("BAO CAO", state["metrics"], "Chờ khóa v2.5" if passed else "Kết quả âm. Không chạy test.")
 

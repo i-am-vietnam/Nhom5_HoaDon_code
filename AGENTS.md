@@ -885,6 +885,13 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - Lưu giá trị sửa để tính tỷ lệ nhãn thầy sai. Báo số dòng SUA có ngày và tiền cùng khớp C24, đây là nhóm cần lưu ý về sai lệch có thể nằm ở giờ hoặc văn bản.
 - Chưa đọc phiếu thật, chưa huấn luyện. Notebook 30 đã cập nhật mô tả quy tắc.
 
+#### 24/12/2026 — 10.13f · Chốt phiếu huấn luyện theo phiên bản hiện tại
+
+- Quyết định lùi giờ chốt phiếu huấn luyện v2.5 vì nhóm hoàn thành phiếu MC sau 14:00. Đọc headRevision hiện tại của hai phiếu, kiểm tra phiên bản không đổi trong lúc tải, ghi revisionId, modifiedTime và thời điểm đọc vào báo cáo và log. Không đổi quy tắc revision cho nhãn test.
+- Lần đọc cũ có 19 ảnh bị loại khi đối chiếu lại nội dung. Cả 19 đều thuộc NHAN_DUNG, do ngày và tiền C24 khớp bản ghi tham chiếu và tên cửa hàng thỏa điều kiện khi có. Danh sách tham chiếu đã gộp nên biên bản cũ không phân rã được theo từng tập.
+- Giữ nguyên các tệp lần đọc trước. Bản 10.13f dùng tên riêng cho biên bản, danh sách train và CSV lỗi. Cột E/F phiếu thầy được cảnh báo nếu sửa, chuỗi dùng để học lấy từ C24 gốc. Tỷ lệ sai nhãn thầy chỉ tính trên CAN_SUA có giá trị đối chiếu đọc được.
+- Chưa đọc phiếu phiên bản mới, chưa huấn luyện. Chạy ô khởi động notebook 30 để cập nhật mã rồi chạy ô ĐỌC PHIẾU.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

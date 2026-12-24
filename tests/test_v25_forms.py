@@ -4,11 +4,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from io import BytesIO
 from datetime import date, datetime
+from unittest.mock import Mock, patch
 import unicodedata
 
 from openpyxl import load_workbook
 
-from src.v25_forms import FILES, PEOPLE, assigned, corrected, distribute, form, reconcile, PRIORITY, internal_matches
+from src.v25_forms import FILES, PEOPLE, assigned, corrected, distribute, form, reconcile, PRIORITY, internal_matches, snapshot
 from src.donut_v25_train import teacher_records, report_forms
 from src.gt_v2_rules import normalize
 
@@ -158,8 +159,8 @@ class Approved(unittest.TestCase):
         self.assertEqual(audit["thay_sua"][ws["A3"].value], dict(date="2023-01-07", total_cost_vnd=204260))
         with TemporaryDirectory() as folder:
             root = Path(folder)
-            report_forms(root, dict(summary=report, **audit))
-            with (root/"results/v25_thay_sai_kieu.csv").open(encoding="utf-8-sig") as stream:
+            report_forms(root, dict(summary=report, quyet_dinh="Lùi giờ chốt", revisions={}, **audit))
+            with (root/"results/v25_thay_sai_kieu_10_13f.csv").open(encoding="utf-8-sig") as stream:
                 rows = list(csv.DictReader(stream))
             self.assertEqual([r["o"] for r in rows], ["J2", "K2", "J5", "K6"])
             self.assertEqual(rows[0], dict(nguoi=PEOPLE[0], o="J2", image_id=ws["A2"].value,
@@ -183,6 +184,47 @@ class Approved(unittest.TestCase):
         self.assertEqual(len(audit["canh_bao"]), 2)
         self.assertEqual(report["dong_y"], 1)
         self.assertEqual(edits["0", "TIMESTAMP"], "Ngày: 01/01/2023")
+
+    def test_teacher_changed_ef_uses_plan_values(self):
+        book = self.fixture("thay")
+        ws = book[PEOPLE[0]]
+        key = ws["A2"].value
+        original = next(r for r in self.plan["thay"] if r[0] == key)
+        ws["E2"], ws["F2"], ws["I2"] = "dữ liệu đã sửa", "999999", "NHAN_DUNG"
+        accepted, _, _, report, audit = reconcile(self.plan, {"thay": self.save(book),
+                                                               "mc": self.save(self.fixture("mc"))})
+        self.assertEqual(accepted[key], ["SELLER", "ADDRESS"])
+        self.assertIn("E2, F2", audit["canh_bao"][0])
+        raw = {"auto": {"fields": dict(SELLER=None, ADDRESS=None, TIMESTAMP=None, TOTAL_COST=None)},
+               key: {"fields": dict(SELLER=None, ADDRESS=None, TIMESTAMP=original[4], TOTAL_COST=original[5])}}
+        trained = teacher_records(self.plan, raw, dict(accepted=accepted, **audit))
+        self.assertEqual(trained[key]["fields"]["TIMESTAMP"], original[4])
+        self.assertEqual(trained[key]["fields"]["TOTAL_COST"], original[5])
+
+    def test_snapshot_reads_current_revision_and_detects_changes(self):
+        service = Mock()
+        api = service.files()
+        metadata = {"one": {"headRevisionId": "old", "modifiedTime": "2026-12-24T06:31:00Z"},
+                    "two": {"headRevisionId": "new", "modifiedTime": "2026-12-24T12:06:00Z"}}
+        api.get.side_effect = lambda fileId, **kw: Mock(execute=lambda: metadata[fileId].copy())
+        api.get_media.side_effect = lambda fileId: Mock(execute=lambda: fileId.encode())
+        with patch("src.v25_forms.children", side_effect=[[{"id": "folder"}], [{"id": "one"}], [{"id": "two"}]]):
+            books, versions, read_time = snapshot(service)
+        self.assertEqual(books, {"thay": b"one", "mc": b"two"})
+        self.assertEqual(versions["mc"], {"revisionId": "new", "modifiedTime": "2026-12-24T12:06:00Z"})
+        self.assertIsNotNone(read_time.utcoffset())
+        self.assertFalse(service.revisions.called)
+        count = {"one": 0, "two": 0}
+        def changed(fileId, **kwargs):
+            count[fileId] += 1
+            value = metadata[fileId].copy()
+            if fileId == "two" and count[fileId] > 1:
+                value["headRevisionId"] = "changed"
+            return Mock(execute=lambda: value)
+        api.get.side_effect = changed
+        with patch("src.v25_forms.children", side_effect=[[{"id": "folder"}], [{"id": "one"}], [{"id": "two"}]]):
+            with self.assertRaisesRegex(RuntimeError, "thay đổi"):
+                snapshot(service)
 
     def test_structure_and_missing_rows(self):
         books = {"thay": self.save(self.fixture("thay"))}

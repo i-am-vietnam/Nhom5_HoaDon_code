@@ -14,7 +14,7 @@ from . import prf_levels as prf
 from .build_gt_moi import VN, json_bytes
 from .config import DRIVE_ROOT
 from .demo import load_policy
-from .donut_v25_train import PROJECT, THRESHOLD, SIZE
+from .donut_v25_train import PROJECT, THRESHOLD, SIZE, TRAIN_TEACHER
 from .evaluate import load_jsonl
 from .normalize_v25 import normalize_v25, r3_v25
 from .test_v21 import CODE, digest, publish
@@ -42,7 +42,7 @@ def check(root):
             or lock["threshold"] != THRESHOLD or lock["smoke"]
             or not math.isfinite(lock["metrics"]["mean_macro_f1"])
             or lock["metrics"]["mean_macro_f1"] < THRESHOLD or tuple(lock["size"]) != SIZE
-            or folder.parent != root/PROJECT or digest(root/BASE/"train_teacher.jsonl") != lock["teacher"]):
+            or folder.parent != root/PROJECT or digest(root/TRAIN_TEACHER) != lock["teacher"]):
         raise ValueError("Không đủ điều kiện test")
     history = [json.loads((root/f"logs/donut_v25_epoch_{n:02}.json").read_bytes()) for n in range(1, 4)]
     for i, state in enumerate(history, 1):
@@ -64,7 +64,7 @@ def check(root):
 def remaining(root, gt):
     sales = defaultdict(set)
     candidates = {r["filename"]: r for r in json.loads((root/BASE/"candidates.json").read_bytes())}
-    train = load_jsonl(root/BASE/"train_teacher.jsonl")
+    train = load_jsonl(root/TRAIN_TEACHER)
     for k, row in train.items():
         sale = sale_key(row)
         if "verified_values" in row:

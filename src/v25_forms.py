@@ -8,7 +8,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from .build_gt_moi import VN, fetch_sheet
+from .build_gt_moi import VN
 from .config import DRIVE_FOLDER_ID
 from .drive_project import children, FOLDER
 from .gt_v2_rules import normalize
@@ -16,7 +16,6 @@ from .thay_data import parsed_record, parse_thay_timestamp
 from .v25_review import PEOPLE, HEAD
 
 FILES = {k: f"kiem_tra_v25_{k}_G3.xlsx" for k in HEAD}
-CUTOFF = datetime(2026, 12, 24, 14, tzinfo=VN)
 STATUS = ("NHAN_DUNG", "SUA", "KHONG_DOC_DUOC")
 PRIORITY = {"TIMESTAMP": 1, "TOTAL_COST": 1, "SELLER": 2, "ADDRESS": 3}
 HEADERS = {kind: HEAD[kind][:8]+["Trạng thái"]+(
@@ -288,6 +287,7 @@ def reconcile(plan, books):
         else:
             masks[k].append(field)
     report = dict(theo_nguoi=stats, thay=counts, nhan_thay_tren_phieu=quality,
+                  pham_vi_nhan_thay="Tỷ lệ trên ảnh CAN_SUA có nhãn thầy và giá trị đối chiếu đọc được, không đại diện toàn bộ dữ liệu thầy.",
                   mc_sai_kieu=len(audit["mc_sai_kieu"]), thay_sai_kieu=len(audit["thay_sai_kieu"]),
                   canh_bao=len(audit["canh_bao"]),
                   kiem_cheo=cross, du_hai_nhan=paired, dong_y=agree,
@@ -298,8 +298,6 @@ def reconcile(plan, books):
 
 
 def snapshot(service):
-    if datetime.now(VN) < CUTOFF:
-        raise ValueError("Chưa đến 14:00 ngày 24/12/2026 giờ Việt Nam")
     api = service.files()
     def unique(parent, query):
         items = list(children(api, parent, query, "id"))
@@ -307,11 +305,19 @@ def snapshot(service):
             raise ValueError(f"Không xác định được đúng một mục {query}")
         return items[0]["id"]
     folder = unique(DRIVE_FOLDER_ID, f"name='sheets' and mimeType='{FOLDER}'")
-    books, revisions = {}, {}
+    books, revisions, ids = {}, {}, {}
     for kind, name in FILES.items():
         file_id = unique(folder, f"name='{name}'")
-        books[kind], revisions[kind] = fetch_sheet(service, CUTOFF, file_id=file_id)
-    return books, revisions
+        ids[kind] = file_id
+        info = api.get(fileId=file_id, fields="headRevisionId,modifiedTime").execute()
+        revisions[kind] = {"revisionId": info["headRevisionId"], "modifiedTime": info["modifiedTime"]}
+        books[kind] = api.get_media(fileId=file_id).execute()
+    for kind, file_id in ids.items():
+        info = api.get(fileId=file_id, fields="headRevisionId,modifiedTime").execute()
+        if (info["headRevisionId"] != revisions[kind]["revisionId"]
+                or info["modifiedTime"] != revisions[kind]["modifiedTime"]):
+            raise RuntimeError(f"Phiếu {kind} thay đổi trong lúc đọc. Chạy lại ô đọc phiếu.")
+    return books, revisions, datetime.now(VN)
 
 
 def internal_matches(hashes, suspects):

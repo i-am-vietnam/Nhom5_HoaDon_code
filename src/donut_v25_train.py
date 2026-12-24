@@ -6,6 +6,7 @@ from importlib.metadata import version
 import json
 import math
 from pathlib import Path
+from uuid import uuid4
 
 from . import donut_v23_train as base
 from .apply_gt_v2 import revised
@@ -165,7 +166,19 @@ def save_history(torch, root, history, *, just_checked=False):
         publish(root/PROJECT/f"rotation_{i:02}.json", json_bytes(dict(last=path.name, best=best.name)))
 
 
+def check_checkpoint_directory(project):
+    trial = project/f"write_test_{uuid4().hex}"
+    try:
+        project.mkdir(parents=True, exist_ok=True)
+        trial.mkdir()
+        trial.rmdir()
+    except OSError as error:
+        raise OSError(f"Không tạo hoặc xóa được thư mục thử {trial}. Kiểm tra Drive trước khi huấn luyện.") from error
+
+
 def train(torch, root, full, resume):
+    project = root/PROJECT
+    check_checkpoint_directory(project)
     lock = json.loads(LOCK.read_bytes())
     for name, expected in lock["versions"].items():
         if version(name) != expected:
@@ -176,7 +189,6 @@ def train(torch, root, full, resume):
         if name.startswith(lock["checkpoint"]+"/") and digest(root/name) != expected:
             raise ValueError(f"Sai nguồn v2.4 {name}")
     data, teacher = prepare(root)
-    project = root/PROJECT
     history = base.completed(project)
     for path, state in history:
         if (state["signature"] != data[-1] or state["smoke"] or tuple(state["size"]) != SIZE
@@ -198,6 +210,7 @@ def train(torch, root, full, resume):
         return
     if bool(history) != resume:
         raise ValueError("Bật RESUME khi đã có vòng hoàn tất, tắt khi bắt đầu")
+    print("Đã tạo và xóa thư mục thử trong", project, "• chữ ký G2 khớp • số vòng đã lưu", len(history), flush=True)
     if history:
         save_history(torch, root, history)
     if len(history) < EPOCHS:

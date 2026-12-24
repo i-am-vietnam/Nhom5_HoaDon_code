@@ -892,6 +892,12 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - Giữ nguyên các tệp lần đọc trước. Bản 10.13f dùng tên riêng cho biên bản, danh sách train và CSV lỗi. Cột E/F phiếu thầy được cảnh báo nếu sửa, chuỗi dùng để học lấy từ C24 gốc. Tỷ lệ sai nhãn thầy chỉ tính trên CAN_SUA có giá trị đối chiếu đọc được.
 - Chưa đọc phiếu phiên bản mới, chưa huấn luyện. Chạy ô khởi động notebook 30 để cập nhật mã rồi chạy ô ĐỌC PHIẾU.
 
+#### 24/12/2026 — 10.13g · Kiểm tra nơi lưu checkpoint trước huấn luyện v2.5
+
+- Lượt đầu dừng tại bước tạo thư mục vòng 1 vì thiếu models/donut_v25. Đã kiểm tra Drive, chưa có thư mục này. Chữ ký tính lại từ 924 + 438 × 2 + 953 = 2.753 mẫu và cấu hình đã chốt khớp probe G2.
+- Trước khi huấn luyện, tạo thư mục cha rồi tạo và xóa một thư mục thử riêng. Giữ nguyên cách tạo thư mục từng vòng để tránh ghi đè. Kiểm thử CPU mô phỏng lưu ba vòng, lịch sử, bảng val và best.json.
+- Chạy lại từ vòng 1 với CHAY_THU=True, FULL=True, RESUME=False. Không cần chốt lại phiếu hoặc chạy lại G2. Chưa chạy GPU sau bản sửa.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

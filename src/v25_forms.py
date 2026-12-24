@@ -19,6 +19,8 @@ FILES = {k: f"kiem_tra_v25_{k}_G3.xlsx" for k in HEAD}
 CUTOFF = datetime(2026, 12, 24, 14, tzinfo=VN)
 STATUS = ("NHAN_DUNG", "SUA", "KHONG_DOC_DUOC")
 PRIORITY = {"TIMESTAMP": 1, "TOTAL_COST": 1, "SELLER": 2, "ADDRESS": 3}
+HEADERS = {kind: HEAD[kind][:8]+["Trạng thái"]+(
+    ["Ngày sửa", "Tiền sửa (VND)"] if kind == "thay" else ["Giá trị sửa"]) for kind in FILES}
 
 
 def distribute(plan, suspects, raw):
@@ -88,9 +90,7 @@ def form(plan, kind, links):
     for person in PEOPLE:
         ws = book.create_sheet(person)
         rows = assigned(plan, kind, person)
-        headers = HEAD[kind][:8]+["Trạng thái"]+(
-            ["Ngày sửa", "Tiền sửa (VND)"] if kind == "thay" else ["Giá trị sửa"])
-        ws.append(headers)
+        ws.append(HEADERS[kind])
         widths = [24, 14, 22, 16, 29, 27, 28, 20, 23, 18, 19] if kind == "thay" else [
             30, 14, 18, 48, 32, 26, 16, 13, 23, 45]
         for c, w in zip(ws[1], widths):
@@ -104,9 +104,8 @@ def form(plan, kind, links):
         ws.sheet_view.zoomScale = 80
         ws.sheet_view.showGridLines = False
         status = DataValidation(type="list", formula1='"'+','.join(STATUS)+'"')
-        date = DataValidation(type="date", operator="between", formula1="DATE(1900,1,1)", formula2="DATE(9999,12,31)")
         money = DataValidation(type="whole", operator="greaterThanOrEqual", formula1="0")
-        for rule, message in ((status, "Chọn trạng thái trong danh sách."), (date, "Nhập ngày dd/mm/yyyy."),
+        for rule, message in ((status, "Chọn trạng thái trong danh sách."),
                               (money, "Nhập số nguyên VND không có dấu phân cách.")):
             rule.allow_blank = True
             rule.showErrorMessage = True
@@ -127,94 +126,128 @@ def form(plan, kind, links):
                                      "EFF5F8" if i % 2 == 0 else "FFFFFF")
                 c.font = Font(name="Calibri", size=10, underline="single" if c.column == 2 else None,
                               color="065DB4" if c.column == 2 or c.column >= 9 else "16334B")
-            for col, field in zip("JK", ("TIMESTAMP", "TOTAL_COST") if kind == "thay" else (row[2],)):
-                c = ws[f"{col}{i}"]
-                c.number_format = "@"
-                if kind == "thay":
-                    is_date = field == "TIMESTAMP"
-                    c.number_format = "dd/mm/yyyy" if is_date else "0"
-                    (date if is_date else money).add(c)
+            ws[f"J{i}"].number_format = "@"
+            if kind == "thay":
+                ws[f"K{i}"].number_format = "0"
+                money.add(ws[f"K{i}"])
         ws.auto_filter.ref = ws.dimensions
     out = BytesIO()
     book.save(out)
     return out.getvalue()
 
 
+def text(value):
+    return "" if value is None else str(value).strip()
+
+
 def corrected(field, value):
-    """Giá trị để đối chiếu phiếu thầy, không đưa vào chuỗi đích."""
-    if field == "TIMESTAMP":
-        if isinstance(value, datetime):
-            return value.date().isoformat()
-        if isinstance(value, date):
-            return value.isoformat()
-        if isinstance(value, str):
-            value = value.strip()
-            if re.fullmatch(r"[0-9]{2}/[0-9]{2}/[0-9]{4}", value):
-                return datetime.strptime(value, "%d/%m/%Y").date().isoformat()
-            if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
-                return date.fromisoformat(value).isoformat()
-    elif field == "TOTAL_COST":
-        if isinstance(value, float) and value.is_integer():
-            value = int(value)
-        if re.fullmatch(r"[0-9]+", str(value).strip()):
-            return int(value)
-    raise ValueError(f"Giá trị sửa {field} sai định dạng")
+    """Trả None nếu không xác định được giá trị sửa của phiếu thầy."""
+    try:
+        if field == "TIMESTAMP":
+            if isinstance(value, datetime):
+                return value.date().isoformat()
+            if isinstance(value, date):
+                return value.isoformat()
+            stamp = re.sub(r"\s*([/-])\s*", r"\1", text(value))
+            if re.fullmatch(r"[0-9]{1,2}([/-])[0-9]{1,2}\1[0-9]{4}", stamp):
+                return datetime.strptime(stamp.replace("-", "/"), "%d/%m/%Y").date().isoformat()
+            if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", stamp):
+                return date.fromisoformat(stamp).isoformat()
+        elif field == "TOTAL_COST":
+            if isinstance(value, float) and value.is_integer():
+                value = int(value)
+            amount = re.sub(r"\s*([.,])\s*", r"\1", text(value))
+            if re.fullmatch(r"[0-9]+|[0-9]{1,3}([.,])[0-9]{3}(?:\1[0-9]{3})*", amount):
+                return int(re.sub(r"[.,]", "", amount))
+    except ValueError:
+        return None
+    return None
 
 
-def responses(plan, kind, content, invalid):
+def answer(kind, person, row, cells, audit):
+    status = text(cells[8].value)
+    j = cells[9]
+    if kind == "mc" and j.value is not None and (not isinstance(j.value, str) or j.data_type in ("f", "e")):
+        audit["mc_sai_kieu"].append(dict(nguoi=person, o=j.coordinate, image_id=row[0], truong=row[2],
+                                         kieu=j.data_type if j.data_type in ("f", "e") else type(j.value).__name__))
+        return "KHONG_DOC_DUOC", None
+    if status == "NHAN_DUNG":
+        if kind == "mc":
+            return status, (None if row[5] == "BO_TRONG" else normalize(text(row[3])),)
+        return status, row[4:6]
+    if status != "SUA":
+        if status and status not in STATUS:
+            audit["canh_bao"].append(f"{kind} {person} I{j.row} sai trạng thái")
+        return ("KHONG_DOC_DUOC" if status else None), None
+    if kind == "mc":
+        return (status, (normalize(text(j.value)),)) if text(j.value) else (None, None)
+
+    result = []
+    invalid = False
+    for field, cell in zip(("TIMESTAMP", "TOTAL_COST"), cells[9:11]):
+        value = corrected(field, cell.value)
+        if value is None and text(cell.value):
+            invalid = True
+            audit["thay_sai_kieu"].append(dict(nguoi=person, o=cell.coordinate, image_id=row[0],
+                                                gia_tri=str(cell.value)))
+        result.append(value)
+    if invalid:
+        return "KHONG_DOC_DUOC", None
+    return (None, None) if None in result else (status, tuple(result))
+
+
+def responses(plan, kind, content, audit):
     book = load_workbook(BytesIO(content))
+    columns = (0,) if kind == "thay" else (0, 2, 7)
+    owner = 3 if kind == "thay" else 6
+    warnings = audit["canh_bao"]
+
+    def key(row):
+        return tuple(text(row[i]) for i in columns)
+
+    expected = {key(r): tuple(r) for r in plan[kind]}
+    found = {}
     for person in PEOPLE:
+        if person not in book.sheetnames:
+            raise ValueError(f"Thiếu trang {kind} {person}")
         ws = book[person]
-        expected = {tuple(r) for r in assigned(plan, kind, person)}
-        if list(next(ws.values))[:8] != HEAD[kind][:8]:
+        headers = HEADERS[kind]
+        if [text(c.value) for c in ws[1][:len(headers)]] != headers:
             raise ValueError(f"Sai tiêu đề {kind} {person}")
-        for i, cells in enumerate(ws.iter_rows(min_row=2), 2):
+        for cells in ws.iter_rows(min_row=2, max_col=len(headers)):
             values = [c.value for c in cells]
-            if not any(v is not None for v in values):
+            if not any(text(v) for v in values):
                 continue
-            row = tuple(values[:8])
-            status = values[8]
-            if (row not in expected or status not in (*STATUS, None, "")
-                    or any(c.data_type == "f" for c in cells)):
-                raise ValueError(f"Sai dòng {kind} {person} {i}")
-            expected.remove(row)
-            fields = ("TIMESTAMP", "TOTAL_COST") if kind == "thay" else (row[2],)
-            result = None
-            if kind == "mc" and values[9] is not None and not isinstance(values[9], str):
-                invalid.append(dict(nguoi=person, o=f"J{i}", image_id=row[0], truong=row[2],
-                                    kieu=type(values[9]).__name__))
-                status = "KHONG_DOC_DUOC"
-            elif status == "NHAN_DUNG":
-                if kind == "mc":
-                    result = (None if row[5] == "BO_TRONG" else row[3],)
-                else:
-                    result = row[4:6]
-            elif status == "SUA":
-                inputs = values[9:9+len(fields)]
-                if len(inputs) != len(fields) or any(v is None or not str(v).strip() for v in inputs):
-                    status = None
-                elif kind == "mc":
-                    # normalize v2.4 áp dụng NFC, R-a và R-b, không phân tích giá trị.
-                    result = (normalize(inputs[0].strip()),)
-                else:
-                    try:
-                        result = tuple(corrected(f, v) for f, v in zip(fields, inputs))
-                    except ValueError as error:
-                        raise ValueError(f"{kind} {person} dòng {i} sai định dạng") from error
-            yield person, row, status, result
-        if expected:
-            raise ValueError(f"Thiếu dòng {kind} của {person}")
+            k = key(values)
+            where = f"{kind} {person} dòng {cells[0].row}"
+            if k not in expected:
+                raise ValueError(f"{where} có khóa ngoài kế hoạch {k}")
+            row = expected[k]
+            changed = [c.coordinate for c, v in zip(cells, row) if text(c.value) != text(v)]
+            if changed or row[owner] != person:
+                warnings.append(f"{where} lệch bản gốc {', '.join(changed)} (phân công {row[owner]})")
+            if k in found:
+                warnings.append(f"{where} trùng khóa {k}, bỏ kết quả của khóa này")
+                found[k] = ("KHONG_DOC_DUOC", None)
+            else:
+                found[k] = answer(kind, person, row, cells, audit)
+    for k, row in expected.items():
+        if k not in found:
+            warnings.append(f"{kind} {row[owner]} thiếu dòng {k}, tính chưa làm")
+        # Dùng dữ liệu nền và phân công gốc kể cả khi cột hiển thị đã thay đổi.
+        yield row[owner], row, *found.get(k, (None, None))
 
 
 def reconcile(plan, books):
     stats = {p: dict(da_lam=0, chua_lam=0, khong_doc_duoc=0) for p in PEOPLE}
     answers = defaultdict(list)
-    teachers, corrections, invalid = {}, {}, []
+    teachers = {}
+    audit = dict(thay_sua={}, mc_sai_kieu=[], thay_sai_kieu=[], canh_bao=[])
     counts = dict.fromkeys(("NHAN_DUNG", "SUA_GIU_2", "SUA_GIU_1", "SUA_LOAI",
                             "KHONG_DOC_DUOC", "CHUA_LAM"), 0)
     quality = {f: dict(so_sanh=0, sai=0) for f in ("TIMESTAMP", "TOTAL_COST")}
     for kind in FILES:
-        for person, row, status, result in responses(plan, kind, books[kind], invalid):
+        for person, row, status, result in responses(plan, kind, books[kind], audit):
             stats[person]["da_lam" if status else "chua_lam"] += 1
             stats[person]["khong_doc_duoc"] += int(status == "KHONG_DOC_DUOC")
             if kind == "mc":
@@ -226,7 +259,7 @@ def reconcile(plan, books):
             k = row[0]
             parsed = parsed_record(dict(image_id=k, fields=dict(TIMESTAMP=row[4], TOTAL_COST=row[5])))
             c24 = (parsed["date"], parsed["total_cost_vnd"])
-            label = (parse_thay_timestamp(row[6])[0], int(row[7]) if row[7] else None)
+            label = (parse_thay_timestamp(row[6])[0], corrected("TOTAL_COST", row[7]))
             verified = result if status == "SUA" else c24
             for field, ref, value in zip(quality, label, verified):
                 if ref is not None and value is not None:
@@ -234,7 +267,7 @@ def reconcile(plan, books):
                     quality[field]["sai"] += int(ref != value)
             hidden = []
             if status == "SUA":
-                corrections[k] = dict(date=result[0], total_cost_vnd=result[1])
+                audit["thay_sua"][k] = dict(date=result[0], total_cost_vnd=result[1])
                 hidden = [f for f, a, b in zip(quality, c24, result) if a != b]
                 status = ("SUA_GIU_2", "SUA_GIU_1", "SUA_LOAI")[len(hidden)]
             counts[status] += 1
@@ -255,12 +288,14 @@ def reconcile(plan, books):
             edits[k, field] = values[0][0]
         else:
             masks[k].append(field)
-    report = dict(theo_nguoi=stats, thay=counts, nhan_thay_tren_phieu=quality, mc_sai_kieu=len(invalid),
+    report = dict(theo_nguoi=stats, thay=counts, nhan_thay_tren_phieu=quality,
+                  mc_sai_kieu=len(audit["mc_sai_kieu"]), thay_sai_kieu=len(audit["thay_sai_kieu"]),
+                  canh_bao=len(audit["canh_bao"]),
                   kiem_cheo=cross, du_hai_nhan=paired, dong_y=agree,
                   bat_dong=paired-agree, dong_thuan=agree/paired if paired else None,
                   mc_che=sum(map(len, masks.values())),
                   thay_loai_them=len(plan["thay"])-len(teachers))
-    return teachers, edits, masks, report, dict(thay_sua=corrections, mc_sai_kieu=invalid)
+    return teachers, edits, masks, report, audit
 
 
 def snapshot(service):

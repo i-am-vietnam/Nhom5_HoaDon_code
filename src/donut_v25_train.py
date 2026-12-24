@@ -78,6 +78,20 @@ def teacher_records(plan, raw, payload):
     return teacher
 
 
+def report_forms(root, payload):
+    for warning in payload["canh_bao"][:10]:
+        print("CẢNH BÁO", warning)
+    if payload["canh_bao"]:
+        print("Toàn bộ cảnh báo trong data/v25/review_g3.json")
+    for kind in ("mc", "thay"):
+        errors = payload[f"{kind}_sai_kieu"]
+        if errors:
+            path = root/f"results/v25_{kind}_sai_kieu.csv"
+            publish(path, csv_content(errors))
+            print(kind, len(errors), "ô sai kiểu, danh sách ở", path)
+    print("BAO CAO G3", payload["summary"])
+
+
 def prepare(root, service=None):
     report = json.loads((root/REPORT).read_bytes())
     for name, expected in report["sha256"].items():
@@ -99,21 +113,15 @@ def prepare(root, service=None):
         codes = ((k, (fingerprint(read_image(root/BASE/"jpeg"/k)),
                       fingerprint(read_image(root/IMAGE/k)))) for k in candidates)
         summary["dhash_noi_bo"] = internal_matches(codes, {r["image_id"] for r in suspects})
-        payload = dict(version="10.13c", **audit, accepted=accepted, edits=[[k, f, v] for (k, f), v in edits.items()],
+        payload = dict(version="10.13d", **audit, accepted=accepted, edits=[[k, f, v] for (k, f), v in edits.items()],
                        masks=masks, summary=summary, revisions=revisions, excluded=sorted(skip))
         publish(frozen, json_bytes(payload))
     if not frozen.exists():
         raise ValueError("Chạy ô đọc phiếu G3 trước khi huấn luyện")
     payload = json.loads(frozen.read_bytes())
-    if payload.get("version") != "10.13c":
+    if payload.get("version") != "10.13d":
         raise ValueError("Bản chốt G3 cũ. Không ghi đè hoặc huấn luyện bằng quy tắc cũ.")
-    if payload["mc_sai_kieu"]:
-        path = root/"results/v25_mc_sai_kieu.csv"
-        publish(path, csv_content(payload["mc_sai_kieu"]))
-        print("MC có ô ngày/số bị che, danh sách đầy đủ ở", path)
-        for item in payload["mc_sai_kieu"][:20]:
-            print(item["nguoi"], item["o"], item["truong"], item["kieu"])
-    print("BAO CAO G3", payload["summary"])
+    report_forms(root, payload)
     edits = {(k, f): v for k, f, v in payload["edits"]}
     teacher = teacher_records(plan, raw, payload)
     if payload["excluded"] != sorted(skip) or skip.intersection(teacher):

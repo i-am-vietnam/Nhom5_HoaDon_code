@@ -873,6 +873,12 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - Phiếu thầy giữ chuỗi C24. SUA chỉ tính mất mát trên trường có giá trị khớp, bỏ ảnh nếu cả hai lệch. Lưu giá trị đối chiếu kể cả ảnh bị loại trong data/v25/review_g3.json. Báo tỷ lệ sai ngày và tiền trên từng trường so được trong phiếu đã kiểm, không suy rộng ra toàn bộ train.
 - Kiểm thử CPU trên phiếu mô phỏng. Chưa chạy ô ĐỌC PHIẾU, chưa huấn luyện. Cần chạy lại ô khởi động notebook 30 để cập nhật mã trước khi chốt.
 
+#### 24/12/2026 — 10.13d · Đọc tiếp khi có lỗi nhập liệu
+
+- Ghép phiếu thầy theo image_id, MC theo image_id + trường + vai trò. Cột tham chiếu lệch thì cảnh báo và giữ bản gốc. Dòng thiếu tính chưa làm, khóa lặp tính không đọc được. Chỉ dừng kiểm tra cấu trúc khi thiếu trang, sai tiêu đề hoặc gặp khóa ngoài kế hoạch.
+- Phiếu thầy nhận ngày Excel hoặc văn bản, tiền VND phân nhóm nghìn bằng dấu chấm/phẩy. Dòng SUA sai kiểu hoặc ngày không tồn tại được đánh dấu KHONG_DOC_DUOC và ghi từng ô vào results/v25_thay_sai_kieu.csv. MC chuẩn hóa cả NHAN_DUNG và SUA trước kiểm chéo.
+- 93 kiểm thử CPU đạt bằng dữ liệu mô phỏng. Chưa đọc phiếu thật, chưa huấn luyện. Cập nhật mã qua ô khởi động notebook 30 trước khi chốt phiếu.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

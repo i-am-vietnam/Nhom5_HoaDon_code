@@ -1,4 +1,7 @@
 import unittest
+import csv
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from io import BytesIO
 from datetime import date, datetime
 import unicodedata
@@ -6,7 +9,7 @@ import unicodedata
 from openpyxl import load_workbook
 
 from src.v25_forms import FILES, PEOPLE, assigned, corrected, distribute, form, reconcile, PRIORITY, internal_matches
-from src.donut_v25_train import teacher_records
+from src.donut_v25_train import teacher_records, report_forms
 from src.gt_v2_rules import normalize
 
 
@@ -120,9 +123,90 @@ class Approved(unittest.TestCase):
         self.assertEqual(edits["9", "TOTAL_COST"], normalize(cost))
         self.assertEqual(corrected("TIMESTAMP", date(2023, 4, 2)), "2023-04-02")
 
+    def fixture(self, kind):
+        links = {r[0]: "https://example.org/"+r[0] for r in self.plan[kind]}
+        return load_workbook(BytesIO(form(self.plan, kind, links)))
+
+    @staticmethod
+    def save(book):
+        out = BytesIO()
+        book.save(out)
+        return out.getvalue()
+
+    def test_continue_and_log(self):
+        book = self.fixture("thay")
+        ws = book[PEOPLE[0]]
+        self.assertEqual(ws["J2"].number_format, "@")
+        self.assertFalse(any("J2" in rule for rule in ws.data_validations.dataValidation))
+        for i, (day, amount) in enumerate([("31/02/2023", "x"), ("7/1/2023", "204.260"),
+                                           (" 01 - 01 - 2023 ", "1,000"), ("abc", 10),
+                                           ("1/1/2023", "1.23"), (" 1 / 1 / 2023 ", 1000)], 2):
+            ws[f"I{i}"], ws[f"J{i}"], ws[f"K{i}"] = "SUA", day, amount
+        ws["H4"] = 1000
+        ws["E4"] = " 01/01/2023 "
+        ws["F4"] = 1000
+        ws["C5"] = "đã đổi"
+        ws["A7"] = "  "+ws["A7"].value+" "
+        books = {"thay": self.save(book), "mc": self.save(self.fixture("mc"))}
+        accepted, _, _, report, audit = reconcile(self.plan, books)
+        self.assertEqual(report["thay"]["KHONG_DOC_DUOC"], 3)
+        self.assertEqual(report["thay"]["SUA_GIU_2"], 2)
+        self.assertEqual(report["canh_bao"], 1)
+        self.assertIn("C5", audit["canh_bao"][0])
+        self.assertIn(ws["A7"].value.strip(), accepted)
+        self.assertEqual(audit["thay_sua"][ws["A3"].value], dict(date="2023-01-07", total_cost_vnd=204260))
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            report_forms(root, dict(summary=report, **audit))
+            with (root/"results/v25_thay_sai_kieu.csv").open(encoding="utf-8-sig") as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual([r["o"] for r in rows], ["J2", "K2", "J5", "K6"])
+            self.assertEqual(rows[0], dict(nguoi=PEOPLE[0], o="J2", image_id=ws["A2"].value,
+                                           gia_tri="31/02/2023"))
+
+    def test_mc_keys_and_normalized_agreement(self):
+        for r in self.plan["mc"]:
+            if r[0] == "0":
+                r[3] = "Ngày :01/01/2023"
+        book = self.fixture("mc")
+        for person in PEOPLE:
+            for row in list(book[person].rows)[1:]:
+                if row[0].value == "0":
+                    row[3].value = "sai cột tham chiếu"
+                    if row[7].value == "CHEO":
+                        row[8].value, row[9].value = "SUA", "Ngày: 01/01/2023"
+                    else:
+                        row[8].value = "NHAN_DUNG"
+        _, edits, _, report, audit = reconcile(self.plan, {"mc": self.save(book),
+                                              "thay": self.save(self.fixture("thay"))})
+        self.assertEqual(len(audit["canh_bao"]), 2)
+        self.assertEqual(report["dong_y"], 1)
+        self.assertEqual(edits["0", "TIMESTAMP"], "Ngày: 01/01/2023")
+
+    def test_structure_and_missing_rows(self):
+        books = {"thay": self.save(self.fixture("thay"))}
+        book = self.fixture("mc")
+        ws = book[PEOPLE[0]]
+        ws.delete_rows(2)
+        ws.append([c.value for c in ws[2]])
+        books["mc"] = self.save(book)
+        self.assertEqual(reconcile(self.plan, books)[3]["canh_bao"], 2)
+        ws["H2"] = "UNKNOWN"
+        with self.assertRaisesRegex(ValueError, "khóa"):
+            reconcile(self.plan, dict(books, mc=self.save(book)))
+        ws["J1"] = "khác"
+        with self.assertRaisesRegex(ValueError, "tiêu đề"):
+            reconcile(self.plan, dict(books, mc=self.save(book)))
+        del book[PEOPLE[0]]
+        with self.assertRaisesRegex(ValueError, "Thiếu trang"):
+            reconcile(self.plan, dict(books, mc=self.save(book)))
+
     def test_invalid(self):
         self.assertEqual(internal_matches([("a", (0,)), ("b", (63,)), ("c", (65535,))], {"a"}),
                          dict(cap=1, anh=2, trong_212=1))
-        for f, value in [("TIMESTAMP", "31/02/2023"), ("TOTAL_COST", "10.000"), ("TOTAL_COST", -1)]:
-            with self.assertRaises(ValueError):
-                corrected(f, value)
+        for f, value in [("TIMESTAMP", "31/02/2023"), ("TOTAL_COST", "10.00"), ("TOTAL_COST", -1)]:
+            self.assertIsNone(corrected(f, value))
+        self.assertEqual(corrected("TOTAL_COST", "1.204.260"), 1204260)
+        self.assertEqual(corrected("TOTAL_COST", "204,260"), 204260)
+        self.assertEqual(corrected("TIMESTAMP", "07-01-2023"), "2023-01-07")
+        self.assertEqual(corrected("TIMESTAMP", "7/1/2023"), "2023-01-07")

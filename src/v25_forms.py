@@ -1,6 +1,6 @@
 """Phiếu G3 đã duyệt. Tái lập phân công từ bản nháp, không sửa bản nháp."""
 from collections import Counter, defaultdict
-from datetime import datetime
+from datetime import date, datetime
 from io import BytesIO
 import re
 
@@ -12,6 +12,7 @@ from .build_gt_moi import VN, fetch_sheet
 from .config import DRIVE_FOLDER_ID
 from .drive_project import children, FOLDER
 from .gt_v2_rules import normalize
+from .thay_data import parsed_record, parse_thay_timestamp
 from .v25_review import PEOPLE, HEAD
 
 FILES = {k: f"kiem_tra_v25_{k}_G3.xlsx" for k in HEAD}
@@ -71,8 +72,10 @@ def form(plan, kind, links):
              "Làm ảnh thầy và ngày, tiền MC trước. Tiếp theo là SELLER rồi ADDRESS. Kiểm chéo độc lập.",
              "Chọn NHAN_DUNG nếu cả hai chuỗi C24 đúng. Chọn SUA và điền lại cả ngày và tiền nếu sai."
              if kind == "thay" else
-             "Đối chiếu nhãn train với ảnh. Chọn NHAN_DUNG hoặc SUA và điền giá trị đúng. Giữ kín cột E.",
-             "Ngày theo dd/mm/yyyy (ví dụ 09/08/2022). Tiền ghi số nguyên VND (ví dụ 125000), không dấu chấm.",
+             "Chọn NHAN_DUNG nếu nhãn đúng hoặc BO_TRONG thực sự vắng. Chọn SUA để chép nguyên văn vào J.",
+             "Ngày theo dd/mm/yyyy (ví dụ 09/08/2022). Tiền ghi số nguyên VND (ví dụ 125000), không dấu chấm."
+             if kind == "thay" else
+             "Cột J là văn bản. Giữ từ khóa, dấu phân cách, giờ và ký hiệu tiền như trên ảnh. Giữ kín cột E.",
              "Chỉ điền ô vàng. Không đọc rõ thì chọn KHONG_DOC_DUOC. Giữ nguyên các dòng và tên trang.",
              "Dòng trống hoặc không đọc được sẽ bị loại khỏi phần học tương ứng. Lưu trực tiếp trên tệp này."]
     for i, note in enumerate(notes, 1):
@@ -127,7 +130,7 @@ def form(plan, kind, links):
             for col, field in zip("JK", ("TIMESTAMP", "TOTAL_COST") if kind == "thay" else (row[2],)):
                 c = ws[f"{col}{i}"]
                 c.number_format = "@"
-                if field in ("TIMESTAMP", "TOTAL_COST"):
+                if kind == "thay":
                     is_date = field == "TIMESTAMP"
                     c.number_format = "dd/mm/yyyy" if is_date else "0"
                     (date if is_date else money).add(c)
@@ -138,20 +141,27 @@ def form(plan, kind, links):
 
 
 def corrected(field, value):
+    """Giá trị để đối chiếu phiếu thầy, không đưa vào chuỗi đích."""
     if field == "TIMESTAMP":
         if isinstance(value, datetime):
-            return value.strftime("%d/%m/%Y")
-        if re.fullmatch(r"[0-9]{2}/[0-9]{2}/[0-9]{4}", str(value)):
-            return datetime.strptime(value, "%d/%m/%Y").strftime("%d/%m/%Y")
+            return value.date().isoformat()
+        if isinstance(value, date):
+            return value.isoformat()
+        if isinstance(value, str):
+            value = value.strip()
+            if re.fullmatch(r"[0-9]{2}/[0-9]{2}/[0-9]{4}", value):
+                return datetime.strptime(value, "%d/%m/%Y").date().isoformat()
+            if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+                return date.fromisoformat(value).isoformat()
     elif field == "TOTAL_COST":
-        if re.fullmatch(r"[0-9]+", str(value)):
-            return str(int(value))
-    elif isinstance(value, str) and value.strip():
-        return normalize(value.strip())
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        if re.fullmatch(r"[0-9]+", str(value).strip()):
+            return int(value)
     raise ValueError(f"Giá trị sửa {field} sai định dạng")
 
 
-def responses(plan, kind, content):
+def responses(plan, kind, content, invalid):
     book = load_workbook(BytesIO(content))
     for person in PEOPLE:
         ws = book[person]
@@ -170,14 +180,22 @@ def responses(plan, kind, content):
             expected.remove(row)
             fields = ("TIMESTAMP", "TOTAL_COST") if kind == "thay" else (row[2],)
             result = None
-            if status == "NHAN_DUNG":
-                result = row[4:6] if kind == "thay" else (row[3],)
-                if kind == "thay" and not all(result):
-                    status, result = None, None
+            if kind == "mc" and values[9] is not None and not isinstance(values[9], str):
+                invalid.append(dict(nguoi=person, o=f"J{i}", image_id=row[0], truong=row[2],
+                                    kieu=type(values[9]).__name__))
+                status = "KHONG_DOC_DUOC"
+            elif status == "NHAN_DUNG":
+                if kind == "mc":
+                    result = (None if row[5] == "BO_TRONG" else row[3],)
+                else:
+                    result = row[4:6]
             elif status == "SUA":
                 inputs = values[9:9+len(fields)]
                 if len(inputs) != len(fields) or any(v is None or not str(v).strip() for v in inputs):
                     status = None
+                elif kind == "mc":
+                    # normalize v2.4 áp dụng NFC, R-a và R-b, không phân tích giá trị.
+                    result = (normalize(inputs[0].strip()),)
                 else:
                     try:
                         result = tuple(corrected(f, v) for f, v in zip(fields, inputs))
@@ -191,15 +209,39 @@ def responses(plan, kind, content):
 def reconcile(plan, books):
     stats = {p: dict(da_lam=0, chua_lam=0, khong_doc_duoc=0) for p in PEOPLE}
     answers = defaultdict(list)
-    teachers = {}
+    teachers, corrections, invalid = {}, {}, []
+    counts = dict.fromkeys(("NHAN_DUNG", "SUA_GIU_2", "SUA_GIU_1", "SUA_LOAI",
+                            "KHONG_DOC_DUOC", "CHUA_LAM"), 0)
+    quality = {f: dict(so_sanh=0, sai=0) for f in ("TIMESTAMP", "TOTAL_COST")}
     for kind in FILES:
-        for person, row, status, result in responses(plan, kind, books[kind]):
+        for person, row, status, result in responses(plan, kind, books[kind], invalid):
             stats[person]["da_lam" if status else "chua_lam"] += 1
             stats[person]["khong_doc_duoc"] += int(status == "KHONG_DOC_DUOC")
             if kind == "mc":
                 answers[row[0], row[2]].append(result)
-            elif result is not None:
-                teachers[row[0]] = result
+                continue
+            if result is None:
+                counts[status or "CHUA_LAM"] += 1
+                continue
+            k = row[0]
+            parsed = parsed_record(dict(image_id=k, fields=dict(TIMESTAMP=row[4], TOTAL_COST=row[5])))
+            c24 = (parsed["date"], parsed["total_cost_vnd"])
+            label = (parse_thay_timestamp(row[6])[0], int(row[7]) if row[7] else None)
+            verified = result if status == "SUA" else c24
+            for field, ref, value in zip(quality, label, verified):
+                if ref is not None and value is not None:
+                    quality[field]["so_sanh"] += 1
+                    quality[field]["sai"] += int(ref != value)
+            hidden = []
+            if status == "SUA":
+                corrections[k] = dict(date=result[0], total_cost_vnd=result[1])
+                hidden = [f for f, a, b in zip(quality, c24, result) if a != b]
+                status = ("SUA_GIU_2", "SUA_GIU_1", "SUA_LOAI")[len(hidden)]
+            counts[status] += 1
+            if len(hidden) < 2:
+                teachers[k] = ["SELLER", "ADDRESS", *hidden]
+    for q in quality.values():
+        q["ty_le_sai"] = q["sai"]/q["so_sanh"] if q["so_sanh"] else None
     edits, masks = {}, defaultdict(list)
     cross = paired = agree = 0
     for (k, field), values in answers.items():
@@ -213,11 +255,12 @@ def reconcile(plan, books):
             edits[k, field] = values[0][0]
         else:
             masks[k].append(field)
-    report = dict(theo_nguoi=stats, kiem_cheo=cross, du_hai_nhan=paired, dong_y=agree,
+    report = dict(theo_nguoi=stats, thay=counts, nhan_thay_tren_phieu=quality, mc_sai_kieu=len(invalid),
+                  kiem_cheo=cross, du_hai_nhan=paired, dong_y=agree,
                   bat_dong=paired-agree, dong_thuan=agree/paired if paired else None,
                   mc_che=sum(map(len, masks.values())),
                   thay_loai_them=len(plan["thay"])-len(teachers))
-    return teachers, edits, masks, report
+    return teachers, edits, masks, report, dict(thay_sua=corrections, mc_sai_kieu=invalid)
 
 
 def snapshot(service):

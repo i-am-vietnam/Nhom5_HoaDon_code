@@ -67,6 +67,10 @@ def remaining(root, gt):
     train = load_jsonl(root/BASE/"train_teacher.jsonl")
     for k, row in train.items():
         sale = sale_key(row)
+        if "verified_values" in row:
+            verified = row["verified_values"]
+            pair = verified["date"], verified["total_cost_vnd"]
+            sales[pair].add((*pair, candidates[k]["sale"][2]))
         for ref in (sale, (*sale[:2], candidates[k]["sale"][2]), tuple(candidates[k]["sale"])):
             sales[ref[:2]].add(ref)
     return {k: r for k, r in gt.items() if k not in train and not match(sale_key(r), sales)}

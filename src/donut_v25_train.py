@@ -67,6 +67,17 @@ def resolve(plan, sheets, candidates, raw):
     return edits, revised(teacher, {})
 
 
+def teacher_records(plan, raw, payload):
+    # TU_DONG tiếp tục dùng quy ước đã chốt. Phiếu đã kiểm giữ nguyên chuỗi C24.
+    teacher = revised({k: raw[k] for k in plan["auto"]}, {})
+    for k, hidden in payload["accepted"].items():
+        row = dict(image_id=k, fields=dict(raw[k]["fields"]), mask_fields=hidden)
+        if k in payload["thay_sua"]:
+            row["verified_values"] = payload["thay_sua"][k]
+        teacher[k] = row
+    return teacher
+
+
 def prepare(root, service=None):
     report = json.loads((root/REPORT).read_bytes())
     for name, expected in report["sha256"].items():
@@ -82,26 +93,31 @@ def prepare(root, service=None):
     frozen = root/BASE/"review_g3.json"
     if service is not None and not frozen.exists():
         books, revisions = snapshot(service)
-        accepted, edits, masks, summary = reconcile(plan, books)
+        accepted, edits, masks, summary, audit = reconcile(plan, books)
         from .moi_filter import fingerprint
         from .preprocess import read_image
         codes = ((k, (fingerprint(read_image(root/BASE/"jpeg"/k)),
                       fingerprint(read_image(root/IMAGE/k)))) for k in candidates)
         summary["dhash_noi_bo"] = internal_matches(codes, {r["image_id"] for r in suspects})
-        payload = dict(accepted=accepted, edits=[[k, f, v] for (k, f), v in edits.items()],
+        payload = dict(version="10.13c", **audit, accepted=accepted, edits=[[k, f, v] for (k, f), v in edits.items()],
                        masks=masks, summary=summary, revisions=revisions, excluded=sorted(skip))
         publish(frozen, json_bytes(payload))
     if not frozen.exists():
         raise ValueError("Chạy ô đọc phiếu G3 trước khi huấn luyện")
     payload = json.loads(frozen.read_bytes())
+    if payload.get("version") != "10.13c":
+        raise ValueError("Bản chốt G3 cũ. Không ghi đè hoặc huấn luyện bằng quy tắc cũ.")
+    if payload["mc_sai_kieu"]:
+        path = root/"results/v25_mc_sai_kieu.csv"
+        publish(path, csv_content(payload["mc_sai_kieu"]))
+        print("MC có ô ngày/số bị che, danh sách đầy đủ ở", path)
+        for item in payload["mc_sai_kieu"][:20]:
+            print(item["nguoi"], item["o"], item["truong"], item["kieu"])
     print("BAO CAO G3", payload["summary"])
     edits = {(k, f): v for k, f, v in payload["edits"]}
-    teacher = {k: raw[k] for k in plan["auto"]}
-    for k, (day, money) in payload["accepted"].items():
-        teacher[k] = dict(image_id=k, fields=dict(raw[k]["fields"], TIMESTAMP=day, TOTAL_COST=money))
+    teacher = teacher_records(plan, raw, payload)
     if payload["excluded"] != sorted(skip) or skip.intersection(teacher):
         raise ValueError("Tập loại G3 thay đổi")
-    teacher = revised(teacher, {})
     mc, first, full = group_data(root)
     del first["00004583.jpg"]
     new = revised(first | full, {})
@@ -120,8 +136,9 @@ def prepare(root, service=None):
     excluded = []
     hashes = json.loads((root/READY).read_bytes())["images"]
     for k, row in list(teacher.items()):
-        sale = sale_key(row)
-        if match((*sale[:2], candidates[k]["sale"][2]), sales):
+        values = row.get("verified_values")
+        pair = (values["date"], values["total_cost_vnd"]) if values else sale_key(row)[:2]
+        if match((*pair, candidates[k]["sale"][2]), sales):
             excluded.append(k)
             del teacher[k]
         elif digest(root/IMAGE/k) != hashes[k]:

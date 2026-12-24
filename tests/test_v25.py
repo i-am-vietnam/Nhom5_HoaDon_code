@@ -108,6 +108,10 @@ class V25(unittest.TestCase):
         decoder, loss = masked_example(Tokenizer(), original, 3)
         _, partial = masked_example(Tokenizer(), original, 3, ["ADDRESS", "TOTAL_COST"])
         self.assertEqual(partial, original[:4]+[-100]*3+original[7:10]+[-100]*3+[2])
+        for field, start, end in (("TIMESTAMP", 10, 13), ("TOTAL_COST", 7, 10)):
+            shifted, one = masked_example(Tokenizer(), original, 3, ["SELLER", "ADDRESS", field])
+            self.assertEqual(shifted, decoder)
+            self.assertEqual(one, [-100]*start+original[start:end]+[-100]*(13-end)+[2])
         self.assertEqual(decoder, [3]+original[:-1])
         self.assertEqual(loss, [-100]*7+original[7:])
         self.assertNotIn(-100, decoder)

@@ -867,6 +867,12 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - Đã tạo hai tệp riêng sheets/kiem_tra_v25_{thay,mc}_G3.xlsx trên Drive. Thành, Hậu, Ly, Trà lần lượt 331/331/331/330 dòng, bao gồm 37/38/38/38 dòng kiểm chéo. Không ghi đè bản nháp, không thay quyền.
 - Notebook 30 có ô ĐỌC PHIẾU sau 14:00 giờ VN ngày 24/12, lấy phiên bản đến hạn, báo đồng thuận và bổ sung dHash nội bộ. Bỏ ảnh thầy chưa kiểm hoặc không đọc được, che riêng trường MC thiếu, không đọc được hoặc bất đồng. Chưa chốt phiếu, chưa chạy G4.
 
+#### 24/12/2026 — 10.13c · Quy tắc chốt phiếu lúc 14:00 giờ Việt Nam
+
+- MC đọc J nguyên văn theo NFC và R-a/R-b. Ô ngày hoặc số bị che riêng, liệt kê tại results/v25_mc_sai_kieu.csv nếu có. BO_TRONG chọn NHAN_DUNG là nhãn rỗng hợp lệ.
+- Phiếu thầy giữ chuỗi C24. SUA chỉ tính mất mát trên trường có giá trị khớp, bỏ ảnh nếu cả hai lệch. Lưu giá trị đối chiếu kể cả ảnh bị loại trong data/v25/review_g3.json. Báo tỷ lệ sai ngày và tiền trên từng trường so được trong phiếu đã kiểm, không suy rộng ra toàn bộ train.
+- Kiểm thử CPU trên phiếu mô phỏng. Chưa chạy ô ĐỌC PHIẾU, chưa huấn luyện. Cần chạy lại ô khởi động notebook 30 để cập nhật mã trước khi chốt.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

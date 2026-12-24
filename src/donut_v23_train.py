@@ -210,7 +210,8 @@ def fit(torch, root, lock, data, size, use_gc, smoke, history, *,
     if teacher:
         from .donut_v25_train import masked_example
         for k in teacher:
-            labels[k] = masked_example(processor.tokenizer, labels[k], model.config.decoder_start_token_id)
+            labels[k] = masked_example(processor.tokenizer, labels[k], model.config.decoder_start_token_id,
+                                       teacher[k].get("mask_fields", ("SELLER", "ADDRESS")))
         for k, row in mc.items():
             if row.get("mask_fields"):
                 labels[k] = masked_example(processor.tokenizer, labels[k], model.config.decoder_start_token_id,

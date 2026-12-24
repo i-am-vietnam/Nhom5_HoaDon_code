@@ -1,5 +1,7 @@
 import os
 
+DRIVE_FOLDER_ID = os.environ.get("NHOM5_DRIVE_FOLDER_ID") or "1eYqv-HAdeMqVIAyyLKQOaT3vLUaPE2dV"
+
 DRIVE_ROOT = os.environ.get("NHOM5_DRIVE_ROOT") or "/content/drive/MyDrive/Nhom5_HoaDon"
 CODE_ROOT = "/content/Nhom5_HoaDon_code"
 SEED = 42

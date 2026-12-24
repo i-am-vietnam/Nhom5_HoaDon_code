@@ -245,7 +245,15 @@ def main():
     parser.add_argument("--mount", type=Path, default=Path("/content/drive"))
     parser.add_argument("--mode", choices=("prepare", "predict", "review"), required=True)
     args = parser.parse_args()
-    root = args.root
+    from .drive_project import project_root
+    from .drive_trash import drive_service
+    service = drive_service()
+    root = project_root(service, args.mount)
+    if args.root != Path(DRIVE_ROOT) and args.root.resolve() != root.resolve():
+        parser.error("--root khác thư mục chung đã xác minh.")
+    for rel in ("data", BASE, "logs", "results", "preds", "sheets"):
+        if not (root/rel).resolve().is_relative_to(root.resolve()):
+            parser.error(f"{rel} trỏ ra ngoài thư mục chung.")
     with TemporaryDirectory(dir="/content", prefix="v25_") as temp:
         work = Path(temp)
         if args.mode == "prepare" and not (root/READY).exists():
@@ -255,6 +263,9 @@ def main():
             raise ValueError("Sai danh sách ảnh thầy")
         print("BAO CAO G1", info["steps"], "nghi trùng", info["suspects"], "chưa rõ năm", info["unknown"])
         if args.mode == "predict":
+            if all((root/f"preds/v25_{kind}_C24.jsonl").is_file() for kind in ("thay", "mc")):
+                print("Đã có cả hai tệp dự đoán C24. Chuyển sang review.")
+                return
             import torch
             if not torch.cuda.is_available() or torch.cuda.get_device_name() != "Tesla T4":
                 raise ValueError("Chọn T4")
@@ -264,7 +275,7 @@ def main():
             predict(root, work, sorted(info["images"]))
         if args.mode == "review":
             from .v25_review import review
-            review(root)
+            review(root, service, info["images"])
 
 
 if __name__ == "__main__":

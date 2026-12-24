@@ -855,6 +855,12 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - Notebook 31 chặn G5, yêu cầu thẻ v2.5 và biên bản khóa, chỉ chạy C25 một lượt sau xác nhận. Lọc lại tập thầy theo train thật. G4b sửa ngày gạch sát giờ từ chẩn đoán 10.10 riêng cho cấp 2 và R3 v2.5, không sửa normalize_business hoặc chấm lại bản cũ bằng bộ đọc mới.
 - 79 kiểm thử CPU đạt, có tokenizer thực khớp SHA-256 v2.4 và phiếu mô phỏng. Chưa giải nén train.rar, chưa suy luận GPU, chưa xuất/chia phiếu thật, chưa huấn luyện, khóa hoặc chạy test.
 
+#### 24/12/2026 — 10.13a · Sửa đường dẫn Drive ở ô review notebook 29
+
+- Theo G1 người chạy báo, còn 1.370 ứng viên, 212 nghi trùng, 102 chưa rõ năm. Ô review cũ dừng khi tìm thư mục theo tên.
+- Chọn ID chung trong config (ghi đè bằng NHOM5_DRIVE_FOLDER_ID), đối chiếu lối tắt, cảnh báo tài khoản và ID thư mục riêng. Kiểm tra toàn bộ tên ảnh JPEG qua các trang Drive, lấy liên kết theo ID cha trước khi ghi phiếu.
+- 86 kiểm thử CPU đạt. Giữ phiên Colab, nạp lại notebook và chỉ chạy ô REVIEW cuối để cập nhật mã, đọc logs/v25_ready.json và dự đoán đã có. Chờ BAO CAO G3 thực tế, chưa chia phiếu.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

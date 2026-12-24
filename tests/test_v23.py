@@ -108,7 +108,6 @@ class Dot2(unittest.TestCase):
             files = service.files()
             folder = "application/vnd.google-apps.folder"
             files.list.return_value.execute.side_effect = [
-                {"files": [dict(id="project", mimeType=folder)]},
                 {"files": [dict(id="sheets", mimeType=folder)]},
                 {"files": [dict(id="form", mimeType="application/octet-stream", sha256Checksum="different")]},
             ]
@@ -128,6 +127,8 @@ class Dot2(unittest.TestCase):
                   patch.object(b, "datetime", wraps=datetime) as clock):
                 clock.now.return_value = datetime(2026, 12, 22, 13, tzinfo=b.VN)
                 b.main()
+            from src.config import DRIVE_FOLDER_ID
+            self.assertIn(f"'{DRIVE_FOLDER_ID}' in parents", files.list.call_args_list[0].kwargs["q"])
             report = json.loads((root/b.LOG).read_bytes())
             self.assertEqual(report["revision"], "on-time")
             self.assertEqual(report["sheet_sha256"], sha256(buf.getvalue()).hexdigest())
@@ -138,7 +139,6 @@ class Dot2(unittest.TestCase):
         files = Mock()
         folder = "application/vnd.google-apps.folder"
         files.list.return_value.execute.side_effect = [
-            {"files": [dict(id="project", mimeType=folder)]},
             {"files": [dict(id="sheets", mimeType=folder)]},
             {"files": [{"id": "one"}, {"id": "two"}]},
         ]
@@ -234,8 +234,14 @@ class Dot2(unittest.TestCase):
                 ["test", "e4", "moi_test_seen", "moi_test_unseen"])))
             path = root/"training.pt"
             path.write_bytes(b"saved")
-            with (patch("src.drive_trash.MOUNT", root), patch("src.drive_trash.service_files"),
+            from src.config import DRIVE_FOLDER_ID
+            from src.drive_trash import FOLDER
+            with (patch("src.drive_trash.MOUNT", root), patch("src.drive_trash.service_files") as service,
                   patch("src.drive_trash.identify", side_effect=ValueError)):
+                api = service.return_value
+                project = dict(id=DRIVE_FOLDER_ID, name=root.name, mimeType=FOLDER, trashed=False)
+                api.list.return_value.execute.return_value = {"files": [project]}
+                api.get.return_value.execute.return_value = project
                 with self.assertRaises(ValueError):
                     remove_checkpoint(root, path, strict=True)
             self.assertTrue(path.exists())

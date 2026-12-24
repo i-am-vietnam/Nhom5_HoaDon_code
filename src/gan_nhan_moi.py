@@ -25,35 +25,30 @@ HEADERS = ["image_id", "link_anh", "cua_hang_tam", "nguoi_gan", *FIELDS, "trang_
 
 def drive_links(service, keys, *, mcocr=False, folders_path=None):
     """Lấy liên kết thật theo thư mục. Không cấp quyền hoặc tạo link công khai."""
-    def children(parent, query):
-        token = None
-        while True:
-            page = service.files().list(q=f"'{parent}' in parents and trashed=false and {query}",
-                                        fields="nextPageToken,files(id,name,webViewLink)",
-                                        pageSize=1000, pageToken=token).execute()
-            yield from page.get("files", [])
-            token = page.get("nextPageToken")
-            if not token:
-                break
-
-    parent = "root"
+    from .drive_project import DRIVE_FOLDER_ID, FOLDER, children
+    api = service.files()
+    parent = DRIVE_FOLDER_ID
     if folders_path is None:
         folders_path = ("data", "images_pre") if mcocr else ("data", "moi", "images_pre")
-    for name in ("Nhom5_HoaDon", *folders_path):
-        folders = list(children(parent, f"name='{name}' and mimeType='application/vnd.google-apps.folder'"))
+    for name in folders_path:
+        folders = list(children(api, parent, f"name='{name}' and mimeType='{FOLDER}'", "id"))
         if len(folders) != 1:
-            raise ValueError(f"Cần đúng một thư mục {name}. Kiểm tra tài khoản Drive và chờ đồng bộ.")
+            raise ValueError(f"Cần đúng một thư mục {name} trong ID {parent}. Kiểm tra đồng bộ Drive.")
         parent = folders[0]["id"]
-    links = {}
-    for item in children(parent, "mimeType!='application/vnd.google-apps.folder'"):
+    expected = set(keys)
+    photos = {}
+    for item in children(api, parent, "mimeType contains 'image/'", "name,webViewLink"):
         key = item["name"]
-        if key in keys:
-            if key in links:
-                raise ValueError(f"Trùng tên trên Drive: {key}")
-            links[key] = item["webViewLink"]
-    if set(links) != set(keys):
-        raise ValueError(f"Drive mới đồng bộ {len(links)}/{len(keys)} liên kết. Chạy lại ô xuất bảng.")
-    return links
+        if key in photos:
+            raise ValueError(f"Trùng tên ảnh trên Drive: {key}")
+        photos[key] = item
+    missing = expected - photos.keys()
+    extra = photos.keys() - expected
+    if missing or (folders_path == ("data", "v25", "jpeg") and extra):
+        raise ValueError(f"{'/'.join(folders_path)} có {len(expected)-len(missing)}/{len(expected)} "
+                         f"ảnh khớp, thiếu {len(missing)}, ngoài danh sách {len(extra)}. "
+                         "Kiểm tra đồng bộ Drive rồi chạy lại ô xuất phiếu.")
+    return {key: photos[key]["webViewLink"] for key in expected}
 
 
 def examples(train, field):

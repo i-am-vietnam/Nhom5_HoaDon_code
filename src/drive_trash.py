@@ -28,7 +28,13 @@ def service_files():
 def project_cache(api, root):
     """Ràng buộc đường dẫn đã phân giải với chính thư mục gốc của nhóm."""
     if root == MOUNT:
-        folder_id = identify(api, root, {MOUNT.parent: "root"})
+        from .config import DRIVE_FOLDER_ID
+        from .drive_project import children
+        folders = [f for f in children(api, "root", f"mimeType='{FOLDER}'", "id,name")
+                   if f["name"] == root.name]
+        if len(folders) != 1 or folders[0]["id"] != DRIVE_FOLDER_ID:
+            raise ValueError("Đường dẫn gắn Drive không xác nhận được ID dự án.")
+        folder_id = DRIVE_FOLDER_ID
     elif root.is_relative_to(SHORTCUTS):
         parts = root.relative_to(SHORTCUTS).parts
         if not parts or parts[1:] not in ((), (MOUNT.name,)):

@@ -11,7 +11,6 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 from .build_gt_moi import json_bytes
 from .config import FIELDS, SEED
-from .drive_trash import drive_service
 from .evaluate import clean, load_jsonl, paired_images, validate_method
 from .export_gt_v2 import PEOPLE
 from .gan_nhan_moi import drive_links, style
@@ -161,26 +160,28 @@ def summary(plan, differences):
                 gia_dinh="45 giây/ảnh thầy, 30 giây/trường MC, kể cả kiểm chéo")
 
 
-def review(root):
+def review(root, service, images):
     if (root/REPORT).exists():
-        print("BAO CAO G3", (root/REPORT).read_text(encoding="utf8"))
+        print("BAO CAO G3", json.loads((root/REPORT).read_bytes()), "CẦN XÁC NHẬN – G3.")
         return
     candidates = {r["filename"]: r for r in json.loads((root/BASE/"candidates.json").read_bytes())}
+    if candidates.keys() != images.keys():
+        raise ValueError("Danh sách ứng viên khác logs/v25_ready.json")
+    links = {"thay": drive_links(service, candidates, folders_path=("data", "v25", "jpeg"))}
+    print(f"Drive data/v25/jpeg khớp {len(candidates)}/{len(images)} ảnh.")
     mc = group_data(root)[0]
     teacher = load_jsonl(root/"preds/v25_thay_C24.jsonl")
     predicted = load_jsonl(root/"preds/v25_mc_C24.jsonl")
     plan, differences = drafts(candidates, teacher, mc, predicted)
+    keys = {r[0] for r in plan["mc"]}
+    links["mc"] = drive_links(service, keys, mcocr=True) if keys else {}
     publish(root/PLAN, json_bytes(plan))
     if differences:
         publish(root/"results/v25_mc_diff.csv", csv_content(differences))
-    service = drive_service()
     for kind, name in SHEETS.items():
-        keys = {r[0] for r in plan[kind]}
         path = root/name
         if not path.exists():
-            links = drive_links(service, keys, folders_path=("data", "v25", "jpeg")
-                                if kind == "thay" else ("data", "images_pre")) if keys else {}
-            publish(path, workbook(kind, plan[kind], links))
+            publish(path, workbook(kind, plan[kind], links[kind]))
         else:
             ws = load_workbook(path)[kind]
             if [list(r[:8]) for r in list(ws.values)[1:]] != plan[kind]:

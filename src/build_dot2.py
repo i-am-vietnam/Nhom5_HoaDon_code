@@ -185,8 +185,9 @@ def build(root, data, revision, cutoff):
 
 def dot2_sheet_id(files):
     """Tra đúng đường dẫn qua API vì bản gắn trên Colab có thể chậm cập nhật."""
-    parent = "root"
-    for name, is_folder in (("Nhom5_HoaDon", True), ("sheets", True), ("gan_nhan_dot2.xlsx", False)):
+    from .config import DRIVE_FOLDER_ID
+    parent = DRIVE_FOLDER_ID
+    for name, is_folder in (("sheets", True), ("gan_nhan_dot2.xlsx", False)):
         page = files.list(q=f"'{parent}' in parents and name='{name}' and trashed=false",
                           fields="nextPageToken,files(id,mimeType)", pageSize=2).execute()
         if page.get("nextPageToken") or len(page.get("files", [])) != 1:

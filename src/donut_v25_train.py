@@ -11,7 +11,7 @@ from . import donut_v23_train as base
 from .apply_gt_v2 import revised
 from .build_gt_moi import json_bytes
 from .compare_val_108 import truths, SIGNATURE
-from .config import DRIVE_ROOT
+from .config import DRIVE_ROOT, FIELDS
 from .donut_prepare import STRUCTURAL_TOKENS
 from .donut_v24_train import SIZE, EPOCHS, LOCK as LOCK23
 from .evaluate import load_jsonl
@@ -20,7 +20,8 @@ from .normalize_business import csv_content
 from .test_v21 import CODE, digest, publish
 from .thay_data import match, sale_key
 from .v25_data import BASE, READY, REPORT, IMAGE, group_data
-from .v25_review import PLAN, SHEETS, read_sheet
+from .v25_review import PLAN
+from .v25_forms import distribute, internal_matches, reconcile, snapshot
 
 LOCK = CODE/"logs/test_lock_v2.4.json"
 PROJECT = "models/donut_v25"
@@ -28,16 +29,20 @@ THRESHOLD = 0.6684
 PROBE = "logs/donut_v25_smoke.json"
 
 
-def masked_example(tokenizer, ids, start):
-    """Giữ hai trường đầu trong ngữ cảnh decoder, che cả hai cặp thẻ và nội dung."""
+def masked_example(tokenizer, ids, start, fields=("SELLER", "ADDRESS")):
+    """Giữ đầu vào decoder, che đúng thẻ và nội dung các trường được chỉ định."""
     tags = [tokenizer.convert_tokens_to_ids(t) for t in STRUCTURAL_TOKENS]
     if start is None or len(set(tags)) != 8 or any(ids.count(t) != 1 for t in tags):
         raise ValueError("Thiếu token mở đầu hoặc sai thẻ Donut")
     positions = [ids.index(t) for t in tags]
     if positions != sorted(positions) or positions[0] != 0 or ids[-1] != tokenizer.eos_token_id:
         raise ValueError("Thứ tự thẻ hoặc EOS không hợp lệ")
-    boundary = positions[4]
-    return [start]+ids[:-1], [-100]*boundary+ids[boundary:]
+    labels = ids.copy()
+    for field in fields:
+        j = FIELDS.index(field)*2
+        a, b = positions[j], positions[j+1]+1
+        labels[a:b] = [-100]*(b-a)
+    return [start]+ids[:-1], labels
 
 
 def resolve(plan, sheets, candidates, raw):
@@ -62,16 +67,41 @@ def resolve(plan, sheets, candidates, raw):
     return edits, revised(teacher, {})
 
 
-def prepare(root):
+def prepare(root, service=None):
     report = json.loads((root/REPORT).read_bytes())
     for name, expected in report["sha256"].items():
         if digest(root/name) != expected:
             raise ValueError(f"Sai biên bản G3 ở {name}")
     plan = json.loads((root/PLAN).read_bytes())
-    sheets = {k: read_sheet(k, root/v, plan[k]) for k, v in SHEETS.items()}
     candidates = {r["filename"]: r for r in json.loads((root/BASE/"candidates.json").read_bytes())}
     raw = load_jsonl(root/"preds/v25_thay_C24.jsonl")
-    edits, teacher = resolve(plan, sheets, candidates, raw)
+    suspects = json.loads((root/BASE/"suspects.json").read_bytes())
+    plan, skip = distribute(plan, suspects, raw)
+    if (len(skip), len(plan["auto"]), len(plan["thay"]), len(plan["mc"])) != (214, 741, 415, 908):
+        raise ValueError("Sai số lượng sau duyệt G3")
+    frozen = root/BASE/"review_g3.json"
+    if service is not None and not frozen.exists():
+        books, revisions = snapshot(service)
+        accepted, edits, masks, summary = reconcile(plan, books)
+        from .moi_filter import fingerprint
+        from .preprocess import read_image
+        codes = ((k, (fingerprint(read_image(root/BASE/"jpeg"/k)),
+                      fingerprint(read_image(root/IMAGE/k)))) for k in candidates)
+        summary["dhash_noi_bo"] = internal_matches(codes, {r["image_id"] for r in suspects})
+        payload = dict(accepted=accepted, edits=[[k, f, v] for (k, f), v in edits.items()],
+                       masks=masks, summary=summary, revisions=revisions, excluded=sorted(skip))
+        publish(frozen, json_bytes(payload))
+    if not frozen.exists():
+        raise ValueError("Chạy ô đọc phiếu G3 trước khi huấn luyện")
+    payload = json.loads(frozen.read_bytes())
+    print("BAO CAO G3", payload["summary"])
+    edits = {(k, f): v for k, f, v in payload["edits"]}
+    teacher = {k: raw[k] for k in plan["auto"]}
+    for k, (day, money) in payload["accepted"].items():
+        teacher[k] = dict(image_id=k, fields=dict(raw[k]["fields"], TIMESTAMP=day, TOTAL_COST=money))
+    if payload["excluded"] != sorted(skip) or skip.intersection(teacher):
+        raise ValueError("Tập loại G3 thay đổi")
+    teacher = revised(teacher, {})
     mc, first, full = group_data(root)
     del first["00004583.jpg"]
     new = revised(first | full, {})
@@ -81,6 +111,8 @@ def prepare(root):
     if sha256(json_bytes(previous)).hexdigest() != SIGNATURE or len(new) != 438:
         raise ValueError("Sai dữ liệu nền v2.4")
     mc = revised(mc, edits)
+    for k, fields in payload["masks"].items():
+        mc[k]["mask_fields"] = sorted(fields)
     # Đối chiếu lại sau khi người kiểm bổ sung ngày/tiền thiếu.
     sales = defaultdict(set)
     for sale in json.loads((root/BASE/"exclusions.json").read_bytes()):
@@ -169,13 +201,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(DRIVE_ROOT))
     parser.add_argument("--confirm-g3", required=True, action="store_true")
+    parser.add_argument("--read-only-forms", action="store_true")
     parser.add_argument("--full", action="store_true")
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
+    from .drive_trash import drive_service
+    from .drive_project import project_root
+    service = drive_service()
+    root = project_root(service)
+    if args.root != Path(DRIVE_ROOT) and args.root.resolve() != root.resolve():
+        parser.error("Sai thư mục Drive chung")
+    if args.read_only_forms:
+        prepare(root, service)
+        return
     import torch
     if not torch.cuda.is_available() or torch.cuda.get_device_name(0) != "Tesla T4":
         raise RuntimeError("Chọn GPU T4")
-    train(torch, args.root, args.full, args.resume)
+    train(torch, root, args.full, args.resume)
 
 
 if __name__ == "__main__":

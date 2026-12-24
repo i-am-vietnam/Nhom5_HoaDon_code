@@ -861,6 +861,12 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - Chọn ID chung trong config (ghi đè bằng NHOM5_DRIVE_FOLDER_ID), đối chiếu lối tắt, cảnh báo tài khoản và ID thư mục riêng. Kiểm tra toàn bộ tên ảnh JPEG qua các trang Drive, lấy liên kết theo ID cha trước khi ghi phiếu.
 - 86 kiểm thử CPU đạt. Giữ phiên Colab, nạp lại notebook và chỉ chạy ô REVIEW cuối để cập nhật mã, đọc logs/v25_ready.json và dự đoán đã có. Chờ BAO CAO G3 thực tế, chưa chia phiếu.
 
+#### 24/12/2026 — 10.13b · Duyệt G3 và xuất phiếu
+
+- Đã loại 212 nghi trùng (161 tự động, 51 cần sửa) và 2 ảnh lỗi khác. Còn 741 tự động, 415 cần sửa. G1 có đối chiếu ngoài tập, chưa có dHash nội bộ. Đếm theo ảnh có thể chồng lấn giữa các tập. MC train/val/test lần lượt 14/2/2, mới train/val/seen/unseen 152/27/17/0, test thầy 161, Reality 2, E4 0. Trong 212 có 27 ảnh khớp nội dung nội bộ theo ngày, tiền và điều kiện tên cửa hàng.
+- Đã tạo hai tệp riêng sheets/kiem_tra_v25_{thay,mc}_G3.xlsx trên Drive. Thành, Hậu, Ly, Trà lần lượt 331/331/331/330 dòng, bao gồm 37/38/38/38 dòng kiểm chéo. Không ghi đè bản nháp, không thay quyền.
+- Notebook 30 có ô ĐỌC PHIẾU sau 14:00 giờ VN ngày 24/12, lấy phiên bản đến hạn, báo đồng thuận và bổ sung dHash nội bộ. Bỏ ảnh thầy chưa kiểm hoặc không đọc được, che riêng trường MC thiếu, không đọc được hoặc bất đồng. Chưa chốt phiếu, chưa chạy G4.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

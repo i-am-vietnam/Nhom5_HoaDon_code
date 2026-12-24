@@ -106,6 +106,8 @@ class V25(unittest.TestCase):
                 return STRUCTURAL_TOKENS.index(t)+10
         original = [10, 21, 22, 11, 12, 23, 13, 14, 24, 15, 16, 25, 17, 2]
         decoder, loss = masked_example(Tokenizer(), original, 3)
+        _, partial = masked_example(Tokenizer(), original, 3, ["ADDRESS", "TOTAL_COST"])
+        self.assertEqual(partial, original[:4]+[-100]*3+original[7:10]+[-100]*3+[2])
         self.assertEqual(decoder, [3]+original[:-1])
         self.assertEqual(loss, [-100]*7+original[7:])
         self.assertNotIn(-100, decoder)

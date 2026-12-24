@@ -99,15 +99,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plan", type=Path)
     parser.add_argument("method", choices=["A", "B", "C", "C23", "C24"])
-    parser.add_argument("--v25-labels", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--v25-labels", action="store_true")
+    group.add_argument("--v25-test", action="store_true")
     args = parser.parse_args()
     sys.path.insert(0, str(Path.cwd()))
     plan = json.loads(args.plan.read_bytes())
     root = Path(plan["root"])
     method = args.method
     folder = "preds/v25_labels" if args.v25_labels else "preds/thay_10_11"
-    collect(root/folder/method, method, plan["jobs"],
-            lambda: predictor(root, method, plan["lock"]), plan["slots"])
+
+    def factory():
+        infer = predictor(root, method, plan["lock"])
+        if args.v25_test:
+            return lambda path, k: dict(infer(path, k), session=plan["session"])
+        return infer
+
+    if args.v25_test:
+        folder = "preds/test_v25_missing"
+    collect(root/folder/method, method, plan["jobs"], factory, plan["slots"])
 
 
 if __name__ == "__main__":

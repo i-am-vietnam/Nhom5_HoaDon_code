@@ -151,10 +151,12 @@ class V25(unittest.TestCase):
         k = "1.jpg"
         gt = {k: row(1)}
         rec = dict(row(1, "12/08/2022-12:22"), latency_ms=10)
-        models = {m: {k: rec} for m in ("A", "B", "C24")}
+        models = {m: {k: rec} for m in ("A", "B", "C", "C24")}
         old = {k: normalize(rec)}
         one, two, bills, _ = score("test", gt, models, old, {k: rec}, date(2026,12,23))
-        self.assertEqual(len(one), 20)
-        self.assertEqual([r["f1"] for r in two if r["field"]=="date"], [0,0,0,0,1,1])
-        self.assertEqual(bills[-1]["ms"], 30)
+        self.assertEqual(len(one), 35)
+        self.assertEqual([r["f1"] for r in two if r["field"]=="date"], [0,0,0,0,0,1,1,1])
+        self.assertEqual(two[-1]["status"], "bổ sung")
+        self.assertEqual(bills[6]["ms"], 30)
+        self.assertNotIn("cap1_pct", bills[-1])
         self.assertEqual(old[k]["date"], None)

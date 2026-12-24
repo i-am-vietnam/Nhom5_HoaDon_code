@@ -898,6 +898,13 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - Trước khi huấn luyện, tạo thư mục cha rồi tạo và xóa một thư mục thử riêng. Giữ nguyên cách tạo thư mục từng vòng để tránh ghi đè. Kiểm thử CPU mô phỏng lưu ba vòng, lịch sử, bảng val và best.json.
 - Chạy lại từ vòng 1 với CHAY_THU=True, FULL=True, RESUME=False. Không cần chốt lại phiếu hoặc chạy lại G2. Chưa chạy GPU sau bản sửa.
 
+#### 25/12/2026 — 10.14 · Khóa v2.5 và chuẩn bị lượt test duy nhất
+
+- Chốt epoch_01_9413debf4f0b4c559614ad089885479e. Trung bình macro-F1 val MC và val mới qua ba vòng là 0,67336 / 0,66831 / 0,66517. Vòng 1 đạt ngưỡng định trước 0,6684. Giữ nguyên checkpoint cả ba vòng.
+- Biên bản logs/test_lock_v2.5.json ghi chữ ký G3/G4, hai phiên bản phiếu, SHA-256, luật R3 và normalize_v25. Đã đối chiếu SHA-256 của 8 tệp checkpoint với Drive. Notebook 31 kiểm tra lại trước suy luận.
+- Dùng chung dự đoán cho hai bản nhãn MC và các tập thầy giao nhau. Tái sử dụng kết quả đã lưu, chỉ bổ sung ảnh thiếu ở bản cũ. Đo độ trễ theo cặp ảnh thầy cùng phiên T4, tách dòng bổ sung v2.4 với chuẩn hóa mới. Tập 636 có giao với dữ liệu huấn luyện nên chỉ tham khảo.
+- Đã kiểm thử CPU, mô phỏng đủ bảy bảng theo tập và bốn tệp đầu ra. Người làm chính chạy notebooks/31_test_v25.ipynb một lần trên T4. Chưa có kết quả test thật tại thời điểm khóa. Sau khi có logs/test_v2.5_done.json, dừng ở BAO CAO và giữ nguyên thẻ.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

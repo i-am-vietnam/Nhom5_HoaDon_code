@@ -15,7 +15,6 @@ from .config import DRIVE_ROOT, FIELDS
 from .donut_prepare import STRUCTURAL_TOKENS
 from .donut_v24_train import SIZE, EPOCHS, LOCK as LOCK23
 from .evaluate import load_jsonl
-from .gt_v2_rules import normalize as convention
 from .normalize_business import csv_content
 from .test_v21 import CODE, digest, publish
 from .thay_data import match, sale_key
@@ -43,28 +42,6 @@ def masked_example(tokenizer, ids, start, fields=("SELLER", "ADDRESS")):
         a, b = positions[j], positions[j+1]+1
         labels[a:b] = [-100]*(b-a)
     return [start]+ids[:-1], labels
-
-
-def resolve(plan, sheets, candidates, raw):
-    edits, teacher = {}, {k: raw[k] for k in plan["auto"]}
-    for row, status, fields in sheets["mc"]:
-        key = row[0], row[2]
-        value = row[3] if status == "NHAN_DUNG" else None if fields[0].strip() == "[TRONG]" else convention(fields[0])
-        if edits.setdefault(key, value) != value:
-            raise ValueError(f"Chưa thống nhất kiểm chéo {key}")
-    for row, status, fields in sheets["thay"]:
-        if status == "BO":
-            continue
-        k = row[0]
-        f = dict(raw[k]["fields"])
-        if status == "SUA":
-            f["TIMESTAMP"], f["TOTAL_COST"] = fields
-        if not f["TIMESTAMP"] or not f["TOTAL_COST"]:
-            raise ValueError(f"Thiếu chuỗi ngày hoặc tiền ở {k}")
-        teacher[k] = dict(image_id=k, fields=f)
-    if set(candidates) != set(plan["auto"]) | {r[0] for r in plan["thay"]}:
-        raise ValueError("Sai phân nhóm ứng viên")
-    return edits, revised(teacher, {})
 
 
 def teacher_records(plan, raw, payload):
@@ -113,13 +90,13 @@ def prepare(root, service=None):
         codes = ((k, (fingerprint(read_image(root/BASE/"jpeg"/k)),
                       fingerprint(read_image(root/IMAGE/k)))) for k in candidates)
         summary["dhash_noi_bo"] = internal_matches(codes, {r["image_id"] for r in suspects})
-        payload = dict(version="10.13d", **audit, accepted=accepted, edits=[[k, f, v] for (k, f), v in edits.items()],
+        payload = dict(version="10.13e", **audit, accepted=accepted, edits=[[k, f, v] for (k, f), v in edits.items()],
                        masks=masks, summary=summary, revisions=revisions, excluded=sorted(skip))
         publish(frozen, json_bytes(payload))
     if not frozen.exists():
         raise ValueError("Chạy ô đọc phiếu G3 trước khi huấn luyện")
     payload = json.loads(frozen.read_bytes())
-    if payload.get("version") != "10.13d":
+    if payload.get("version") != "10.13e":
         raise ValueError("Bản chốt G3 cũ. Không ghi đè hoặc huấn luyện bằng quy tắc cũ.")
     report_forms(root, payload)
     edits = {(k, f): v for k, f, v in payload["edits"]}

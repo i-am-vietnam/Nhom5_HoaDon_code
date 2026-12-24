@@ -243,7 +243,7 @@ def reconcile(plan, books):
     answers = defaultdict(list)
     teachers = {}
     audit = dict(thay_sua={}, mc_sai_kieu=[], thay_sai_kieu=[], canh_bao=[])
-    counts = dict.fromkeys(("NHAN_DUNG", "SUA_GIU_2", "SUA_GIU_1", "SUA_LOAI",
+    counts = dict.fromkeys(("NHAN_DUNG", "SUA", "SUA_TRUNG_NGAY_TIEN",
                             "KHONG_DOC_DUOC", "CHUA_LAM"), 0)
     quality = {f: dict(so_sanh=0, sai=0) for f in ("TIMESTAMP", "TOTAL_COST")}
     for kind in FILES:
@@ -265,14 +265,13 @@ def reconcile(plan, books):
                 if ref is not None and value is not None:
                     quality[field]["so_sanh"] += 1
                     quality[field]["sai"] += int(ref != value)
-            hidden = []
             if status == "SUA":
                 audit["thay_sua"][k] = dict(date=result[0], total_cost_vnd=result[1])
-                hidden = [f for f, a, b in zip(quality, c24, result) if a != b]
-                status = ("SUA_GIU_2", "SUA_GIU_1", "SUA_LOAI")[len(hidden)]
+                if c24 == result:
+                    counts["SUA_TRUNG_NGAY_TIEN"] += 1
             counts[status] += 1
-            if len(hidden) < 2:
-                teachers[k] = ["SELLER", "ADDRESS", *hidden]
+            if status == "NHAN_DUNG":
+                teachers[k] = ["SELLER", "ADDRESS"]
     for q in quality.values():
         q["ty_le_sai"] = q["sai"]/q["so_sanh"] if q["so_sanh"] else None
     edits, masks = {}, defaultdict(list)

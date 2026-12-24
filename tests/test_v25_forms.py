@@ -57,8 +57,8 @@ class Approved(unittest.TestCase):
             book.save(out)
             books[kind] = out.getvalue()
         accepted, edits, masks, report, audit = reconcile(self.plan, books)
-        self.assertEqual(len(accepted), 4)
-        self.assertTrue(all(v == ["SELLER", "ADDRESS", "TIMESTAMP"] for v in accepted.values()))
+        self.assertEqual(len(accepted), 0)
+        self.assertEqual(report["thay"]["SUA"], 4)
         self.assertTrue(all(v["date"] == "2023-04-02" for v in audit["thay_sua"].values()))
         self.assertEqual(masks, {"0": ["TIMESTAMP"]})
         self.assertEqual(len(edits), 39)
@@ -105,14 +105,14 @@ class Approved(unittest.TestCase):
             book.save(out)
             books[kind] = out.getvalue()
         accepted, edits, masks, report, audit = reconcile(self.plan, books)
-        self.assertEqual(report["thay"], dict(NHAN_DUNG=4, SUA_GIU_2=4, SUA_GIU_1=4,
-                                             SUA_LOAI=4, KHONG_DOC_DUOC=0, CHUA_LAM=22))
+        self.assertEqual(report["thay"], dict(NHAN_DUNG=4, SUA=12, SUA_TRUNG_NGAY_TIEN=4,
+                                             KHONG_DOC_DUOC=0, CHUA_LAM=22))
         self.assertEqual(len(audit["thay_sua"]), 12)
         self.assertEqual(report["nhan_thay_tren_phieu"]["TOTAL_COST"]["ty_le_sai"], .5)
         self.assertEqual(report["nhan_thay_tren_phieu"]["TIMESTAMP"]["sai"], 4)
         teachers = teacher_records(self.plan, raw, dict(accepted=accepted, **audit))
-        self.assertEqual(len(teachers), 12)
-        self.assertEqual(sum("TOTAL_COST" in r["mask_fields"] for r in teachers.values()), 4)
+        self.assertEqual(len(teachers), 4)
+        self.assertTrue(all(r["mask_fields"] == ["SELLER", "ADDRESS"] for r in teachers.values()))
         for row in teachers.values():
             self.assertEqual(row["fields"], dict(TIMESTAMP=stamp, TOTAL_COST=cost))
         self.assertEqual(masks, {"4": ["TIMESTAMP"], "8": ["TIMESTAMP"]})
@@ -150,10 +150,11 @@ class Approved(unittest.TestCase):
         books = {"thay": self.save(book), "mc": self.save(self.fixture("mc"))}
         accepted, _, _, report, audit = reconcile(self.plan, books)
         self.assertEqual(report["thay"]["KHONG_DOC_DUOC"], 3)
-        self.assertEqual(report["thay"]["SUA_GIU_2"], 2)
+        self.assertEqual(report["thay"]["SUA"], 3)
+        self.assertEqual(report["thay"]["SUA_TRUNG_NGAY_TIEN"], 2)
         self.assertEqual(report["canh_bao"], 1)
         self.assertIn("C5", audit["canh_bao"][0])
-        self.assertIn(ws["A7"].value.strip(), accepted)
+        self.assertNotIn(ws["A7"].value.strip(), accepted)
         self.assertEqual(audit["thay_sua"][ws["A3"].value], dict(date="2023-01-07", total_cost_vnd=204260))
         with TemporaryDirectory() as folder:
             root = Path(folder)

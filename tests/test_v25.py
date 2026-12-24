@@ -9,7 +9,7 @@ from openpyxl import load_workbook
 from PIL import Image
 
 from src.donut_prepare import target_sequence, STRUCTURAL_TOKENS
-from src.donut_v25_train import THRESHOLD, masked_example, resolve
+from src.donut_v25_train import THRESHOLD, masked_example
 from src.normalize_business import normalize
 from src.normalize_v25 import normalize_v25, r3_v25
 from src.test_v25 import score
@@ -92,12 +92,6 @@ class V25(unittest.TestCase):
             edited = BytesIO()
             book.save(edited)
             sheets[kind] = read_sheet(kind, edited, records)
-        _, kept = resolve(plan, sheets, candidates, preds)
-        self.assertEqual(list(kept), ["0.jpg"])
-        key = next(i for i, r in enumerate(sheets["mc"]) if r[0][7]=="CHEO")
-        sheets["mc"][key] = (sheets["mc"][key][0], "SUA", ["khác"])
-        with self.assertRaises(ValueError):
-            resolve(plan, sheets, candidates, preds)
 
     def test_mask(self):
         class Tokenizer:

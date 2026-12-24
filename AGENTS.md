@@ -879,6 +879,12 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - Phiếu thầy nhận ngày Excel hoặc văn bản, tiền VND phân nhóm nghìn bằng dấu chấm/phẩy. Dòng SUA sai kiểu hoặc ngày không tồn tại được đánh dấu KHONG_DOC_DUOC và ghi từng ô vào results/v25_thay_sai_kieu.csv. MC chuẩn hóa cả NHAN_DUNG và SUA trước kiểm chéo.
 - 93 kiểm thử CPU đạt bằng dữ liệu mô phỏng. Chưa đọc phiếu thật, chưa huấn luyện. Cập nhật mã qua ô khởi động notebook 30 trước khi chốt phiếu.
 
+#### 24/12/2026 — 10.13e · Loại mọi ảnh thầy được chọn SUA
+
+- Chỉ dùng chuỗi C24 của ảnh NHAN_DUNG, che loss SELLER và ADDRESS. Ảnh SUA, chưa làm, không đọc được hoặc sai định dạng đều bị loại.
+- Lưu giá trị sửa để tính tỷ lệ nhãn thầy sai. Báo số dòng SUA có ngày và tiền cùng khớp C24, đây là nhóm cần lưu ý về sai lệch có thể nằm ở giờ hoặc văn bản.
+- Chưa đọc phiếu thật, chưa huấn luyện. Notebook 30 đã cập nhật mô tả quy tắc.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

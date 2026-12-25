@@ -905,6 +905,13 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - Dùng chung dự đoán cho hai bản nhãn MC và các tập thầy giao nhau. Tái sử dụng kết quả đã lưu, chỉ bổ sung ảnh thiếu ở bản cũ. Đo độ trễ theo cặp ảnh thầy cùng phiên T4, tách dòng bổ sung v2.4 với chuẩn hóa mới. Tập 636 có giao với dữ liệu huấn luyện nên chỉ tham khảo.
 - Đã kiểm thử CPU, mô phỏng đủ bảy bảng theo tập và bốn tệp đầu ra. Người làm chính chạy notebooks/31_test_v25.ipynb một lần trên T4. Chưa có kết quả test thật tại thời điểm khóa. Sau khi có logs/test_v2.5_done.json, dừng ở BAO CAO và giữ nguyên thẻ.
 
+#### 25/12/2026 — 10.15 và 10.15b · Chấm bổ sung, sau test
+
+- Đã có biên bản hoàn tất 10.14 tại thẻ v2.5. Chạy CPU `python -m src.rescore_v25 --root data/prf12 --out results` bằng dự đoán đã lưu, giữ nguyên 105 dòng cấp 1. Cấp 2 dùng normalize_v25 cho cả bảy phương pháp và nhãn chuỗi, kể cả thầy. E4 có nhãn giá trị sẵn. Giữ 173 ảnh thầy theo danh sách 10.14.
+- R3+v2.5 đúng cả ngày và tiền trên MC-OCR gt_v2 95/104, chưa thấy 27/37, đã thấy 38/38, E4 8/30, thầy 129/168. Macro-F1 cấp 2 MC-OCR của R3+v2.4 là 0,8127 và R3+v2.5 là 0,8060. E2 dùng dự đoán hộp chuẩn đã lưu, tính đủ 460 cặp với gt_v2. E3 tách 56/29/16/14 ảnh.
+- Bảy cờ R3+v2.5 đánh dấu 135/357 lượt ảnh trên bốn tập ngoài test_seen. Trong 695 trường ngày hoặc tiền có nhãn hợp lệ, TP/FP/FN là 62/80/44, P 43,66% và R 58,49%. Gộp theo lượt, có 353 đầu vào riêng biệt sau tiền xử lý.
+- 123 kiểm thử CPU đạt. Đã tải BAO_CAO_10_15.md và sáu tệp bang_bao_cao_*.csv lên results/ trên Drive, đối chiếu SHA-256 khớp 7/7. Giữ nguyên thẻ v2.5 và các kết quả khóa.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

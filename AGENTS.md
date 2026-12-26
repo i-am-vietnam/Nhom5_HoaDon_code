@@ -920,6 +920,11 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - Bốn ảnh minh họa là niqeq, yqlhe, bxoir, cgpoh, được chọn sau khi có kết quả test nên chỉ để minh họa. Không dùng vnlnm vì ảnh có tên và số điện thoại khách hàng.
 - Đã chạy CPU chế độ có nhãn bằng dữ liệu thật, tính lại từ dự đoán đã lưu ra 95/104 cho phương án đề xuất và 91/104 cho Donut v2.5, khớp 10.15. Chế độ ảnh mới chưa chạy trên T4.
 
+#### 26/12/2026 — 10.16c và 10.16d · Sửa lỗi khi chạy demo trên Colab
+
+- 10.16c. Ô cài đặt lỗi ở pip. `install_requirements.py --demo` giữ PyTorch, torchvision, NumPy có sẵn trên Colab. Chỉ dùng cho demo, chấm chính thức vẫn cần đúng bản khóa.
+- 10.16d. Hình trên Gradio mất chữ vì tiến trình notebook nạp Pillow 12 trước khi cài Pillow 11.3.0. Đã tái hiện lỗi. Chuyển trang sang `src/demo_web.py` chạy ở tiến trình riêng.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

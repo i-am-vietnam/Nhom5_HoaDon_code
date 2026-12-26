@@ -65,3 +65,34 @@ class DemoV25Test(unittest.TestCase):
             _, rows = demo.labeled(Path("."), "x", (gt, {"v2.5": {"x": saved}}))
         self.assertEqual(rows["v2.5"]["total_cost_vnd"], 7000)
         self.assertEqual(rows["v2.5"]["flags"], ["ngay_lech"])
+
+    def test_value_match_uses_vote_not_raw_text(self):
+        fields = dict.fromkeys(demo.FIELDS)
+        gt = {"x": dict(image_id="x", fields=dict(fields, TIMESTAMP="24/12/2025-10:15", TOTAL_COST="Tổng 129.100"))}
+        raw = dict(fields, TIMESTAMP="24/12/2025", TOTAL_COST="Tổng 129.000")
+        saved = dict(image_id="x", raw=raw, flags=["tien_lech"], date="2025-12-24", time=None, total_cost_vnd=129100)
+        donut = dict(image_id="x", method="C25", fields=raw, boxes=[], latency_ms=1, error=None)
+        with patch.object(demo, "read_photo", return_value=Image.new("RGB", (200, 500))):
+            _, rows = demo.labeled(Path("."), "x", (gt, {"C25": {"x": donut}, "v2.5": {"x": saved}}))
+        self.assertEqual(rows["v2.5"]["value_match"], dict(date=True, total_cost_vnd=True))
+        self.assertEqual(rows["C25"]["value_match"], dict(date=True, total_cost_vnd=False))
+        self.assertFalse(rows["v2.5"]["scores"]["TOTAL_COST"]["match"])
+        self.assertEqual(rows["v2.5"]["raw"]["TOTAL_COST"], "Tổng 129.000")
+
+    def test_failed_method_still_renders(self):
+        def predict(method, path, generation):
+            if method == "B":
+                raise RuntimeError("CUDA out of memory")
+            return dict.fromkeys(demo.FIELDS), [], None, 10
+        with patch.object(demo, "prepare", side_effect=lambda path, *_: path), \
+             patch.object(demo.traceback, "print_exc"):
+            for photo in (Image.new("RGB", (400, 500)), None):
+                with patch.object(demo, "read_photo", return_value=photo, side_effect=None if photo else OSError):
+                    panel, rows = demo.process(Path("x.jpg"), predict, {}, "v2.5")
+                self.assertIn("error", rows["v2.5"]["flags"])
+                self.assertIn("thieu_tien", rows["v2.5"]["flags"])
+                self.assertGreater(panel.height, 0)
+
+    def test_every_flag_has_vietnamese_text(self):
+        from src.v22_rules import FLAGS
+        self.assertLessEqual(FLAGS.keys(), demo.FLAG_TEXT.keys())

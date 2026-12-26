@@ -114,7 +114,7 @@ from google.colab import drive; drive.mount('/content/drive')
 | `04_C_*` | Chuẩn bị, kiểm tra tokenizer, huấn luyện và chấm Donut gốc |
 | `05_val_official`, `06_test` | Chấm val chính thức, khóa v1.0 và chạy test một lần |
 | `07`–`13` | Nhãn hiệu chỉnh, xuất JSON/CSV, phân tích lỗi, E2, E3 |
-| `14_demo` | Demo trên ảnh mới |
+| `14_demo` | Demo phương án nhóm đề xuất trên ảnh mới và ảnh có nhãn |
 | `16`, `23a` | Gán nhãn hóa đơn 2022–2026 |
 | `17`–`19` | Donut v2.1 và test |
 | `20`–`21` | Chọn và chấm luật bỏ phiếu đa số (v2.2) |

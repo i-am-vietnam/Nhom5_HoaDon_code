@@ -34,6 +34,12 @@ TITLES = {"A": "A   PP-OCR", "B": "B   YOLO + VietOCR", "C": "C   Donut v1.0",
           "C25": "Donut cải tiến v2.5", "v2.5": "Nhóm đề xuất"}
 DONUT = ("C", "C21", "C25")
 FUSED = ("v2.2", "v2.5")
+VALUES = ("date", "total_cost_vnd")
+FLAG_TEXT = {"tien_qua_nho": "tiền quá nhỏ", "tien_lech": "tiền lệch giữa các phương pháp",
+             "ngay_khong_hop_le": "ngày không hợp lệ", "ngay_tuong_lai": "ngày ở tương lai",
+             "ngay_lech": "ngày lệch giữa các phương pháp", "thieu_ngay": "thiếu ngày", "thieu_tien": "thiếu tiền",
+             "date_ambiguous": "chưa chắc ngày", "amount_uncertain": "chưa chắc số tiền",
+             "repeat_suspect": "nghi lặp từ", "parse_fail": "không tách được trường", "error": "lỗi xử lý"}
 LOCK_DIR = Path(__file__).resolve().parents[1]/"logs"
 COLORS = dict(zip(FIELDS, ("#0065c7", "#047857", "#883dcc", "#c3420b"), strict=True))
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
@@ -171,6 +177,8 @@ def load_c25(root, _lock):
     lock = json.loads((LOCK_DIR/"test_lock_v2.5.json").read_bytes())
     folder = root/lock["checkpoint"]
     for name, expected in lock["sha256"].items():
+        if name == "training.pt":
+            continue  # Trạng thái huấn luyện 1,6 GB, không dùng khi suy luận.
         with (folder/name).open("rb") as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
                 raise ValueError(f"SHA-256 khác bản khóa v2.5: {name}")
@@ -314,6 +322,7 @@ def labeled(root, key, dataset, view=None):
         raise ValueError(f"Ảnh ngoài danh sách test: {key}")
     photo = read_photo(root / "data/images_pre" / key)
     rows = {}
+    target = normalize_v25(gt[key])
     for m in (VIEWS[view] if view else predictions):
         if m in FUSED:
             saved = predictions[m][key]
@@ -321,6 +330,9 @@ def labeled(root, key, dataset, view=None):
             rows[m] = {**result(raw, gt[key]), **saved}
         else:
             rows[m] = result(predictions[m][key], gt[key])
+        # Chấm theo giá trị, tách khỏi điểm chấm nguyên văn trong scores.
+        rows[m]["truth_values"] = {k: target[k] for k in VALUES}
+        rows[m]["value_match"] = {k: None if target[k] is None else rows[m][k] == target[k] for k in VALUES}
     return render(photo, rows), rows
 
 
@@ -398,6 +410,21 @@ def wrap(value, face, width):
     return "\n".join(lines)
 
 
+def show_day(value):
+    return "—" if value is None else datetime.fromisoformat(value).strftime("%d/%m/%Y")
+
+
+def show_money(value):
+    return "—" if value is None else f"{value:,}".replace(",", ".")+" đ"
+
+
+def voted(row, field):
+    """Ngày và tiền của bản kết hợp là giá trị được chọn, không phải chuỗi thô của Donut."""
+    if row["method"] not in FUSED:
+        return None
+    return {"TIMESTAMP": "date", "TOTAL_COST": "total_cost_vnd"}.get(field)
+
+
 def render(photo, rows):
     body, title, small = font(23), font(26, True), font(16, True)
     ink = "#132c46"
@@ -420,7 +447,13 @@ def render(photo, rows):
 
     truth = next(iter(rows.values())).get("ground_truth")
     labels = [TITLES[m] for m in rows]
-    columns = [r["raw"] for r in rows.values()]
+    columns = []
+    for row in rows.values():
+        column = dict(row["raw"])
+        for field in FIELDS:
+            if key := voted(row, field):
+                column[field] = (show_day if key == "date" else show_money)(row[key])
+        columns.append(column)
     if truth is not None:
         labels.insert(0, "Nhãn chuẩn")
         columns.insert(0, truth)
@@ -431,7 +464,19 @@ def render(photo, rows):
         cells = [wrap(column[field], body, width - 34) for column in columns]
         lines = max(value.count("\n") + 1 for value in cells)
         table.append((field, cells, 65 + 36 * lines + (32 if truth is not None else 0)))
-    height = max(photo.height + 48, 190 + 50*len(rows) + sum(h for _, _, h in table))
+
+    # Bảng giá trị sau chuẩn hóa, nơi thấy được tác dụng của bỏ phiếu và cờ cảnh báo.
+    stops = (0, 370, 570, 680, 900, right - 720)
+    lines = []
+    if truth is not None:
+        target = next(iter(rows.values()))["truth_values"]
+        lines.append(("Nhãn chuẩn", (show_day(target["date"]), "", show_money(target["total_cost_vnd"])), "", {}))
+    for method, row in rows.items():
+        flags = ", ".join(FLAG_TEXT.get(f, f) for f in row["flags"])
+        lines.append((TITLES[method], (show_day(row["date"]), row["time"] or "—", show_money(row["total_cost_vnd"])),
+                      wrap(flags, small, stops[5] - stops[4] - 24) if flags else "", row.get("value_match", {})))
+    heights = [max(46, 14 + 22 * (flags.count("\n") + 1)) for _, _, flags, _ in lines]
+    height = max(photo.height + 48, 214 + sum(heights) + sum(h for _, _, h in table))
     canvas = Image.new("RGB", (right + 24, height), "#edf2f7")
     canvas.paste(photo, ((720 - photo.width) // 2, 24))
     pen = ImageDraw.Draw(canvas)
@@ -444,25 +489,41 @@ def render(photo, rows):
         for i, value in enumerate(cells):
             x = 720 + i * width
             bg = "white"
+            row = list(rows.values())[i - (truth is not None)] if truth is None or i else None
+            key = voted(row, field) if row else None
             if truth is not None and i:
-                score = list(rows.values())[i - 1]["scores"][field]
-                bg = "#d6f5df" if score["match"] else "#ffe0df"
-                status = "Khớp" if score["match"] else "Sai"
-                cer = "—" if score["cer"] is None else f"{score['cer']:.4f}"
+                if key:
+                    match = row["value_match"][key]
+                    status = "Nhãn thiếu" if match is None else "Đúng giá trị" if match else "Sai giá trị"
+                    note = status + "   ·   bỏ phiếu"
+                else:
+                    score = row["scores"][field]
+                    match = score["match"]
+                    cer = "—" if score["cer"] is None else f"{score['cer']:.4f}"
+                    note = f"{'Khớp' if match else 'Sai'}   ·   CER {cer}"
+                bg = "white" if match is None else "#d6f5df" if match else "#ffe0df"
             pen.rectangle((x, y + 30, x + width - 4, y + h - 7), fill=bg)
             pen.multiline_text((x + 14, y + 40), value, font=body, fill=ink, spacing=5)
             if truth is not None and i:
-                pen.text((x + 14, y + h - 37), f"{status}   ·   CER {cer}", font=small, fill=ink)
+                pen.text((x + 14, y + h - 37), note, font=small, fill=ink)
         y += h
-    pen.text((732, y + 6), "Sau chuẩn hóa", font=title, fill=ink)
-    for method, row in rows.items():
-        y += 50
-        day, hour = row["date"] or "—", row["time"] or "—"
-        money = "—" if row["total_cost_vnd"] is None else f"{row['total_cost_vnd']:,}".replace(",", ".")
-        ms = "—" if row["latency_ms"] is None else f"{row['latency_ms']:.1f}"
-        line = f"{method}     {day}    {hour}     ·     {money} VND     ·     {ms} ms"
-        pen.text((732, y), line, font=body, fill=ink)
-        pen.text((1390, y + 5), ", ".join(row["flags"]), font=small, fill="#a43413")
+    pen.text((732, y + 6), "Giá trị sau chuẩn hóa", font=title, fill=ink)
+    if truth is not None:
+        pen.text((1100, y + 15), "Bảng trên chấm nguyên văn, riêng ngày và tiền bỏ phiếu chấm theo giá trị. "
+                 "Bảng dưới chấm theo giá trị cho mọi phương pháp.", font=small, fill=ink)
+    y += 48
+    for text, x in zip(("Phương pháp", "Ngày", "Giờ", "Tổng tiền", "Cờ cảnh báo"), stops):
+        pen.text((732 + x, y), text, font=small, fill=ink)
+    y += 26
+    for (name, cells, flags, match), h in zip(lines, heights, strict=True):
+        checks = (None, match.get("date"), None, match.get("total_cost_vnd"), None)
+        for i, check in enumerate(checks):
+            bg = "white" if check is None else "#d6f5df" if check else "#ffe0df"
+            pen.rectangle((720 + stops[i], y, 720 + stops[i + 1] - 4, y + h - 4), fill=bg)
+        for text, x in zip((name, *cells), stops):
+            pen.text((732 + x, y + 7), text, font=body, fill=ink)
+        pen.multiline_text((732 + stops[4], y + 11), flags, font=small, fill="#a43413", spacing=4)
+        y += h
     return canvas
 
 
@@ -497,6 +558,7 @@ def run(root, paths, mode="new", view="legacy"):
                 for field, score in row["scores"].items():
                     table[-1][f"CER_{field}"] = score["cer"]
                     table[-1][f"match_{field}"] = score["match"]
+                table[-1].update(dung_ngay=row["value_match"]["date"], dung_tien=row["value_match"]["total_cost_vnd"])
             failures += bool(row["error"])
             print(path.name, method, row["flags"], row["error"] or "", flush=True)
     for method, data in records.items():

@@ -912,6 +912,14 @@ Nguồn logs/val_10_8.json trên Drive. Chấm lại khớp cả bốn nhật k�
 - Bảy cờ R3+v2.5 đánh dấu 135/357 lượt ảnh trên bốn tập ngoài test_seen. Trong 695 trường ngày hoặc tiền có nhãn hợp lệ, TP/FP/FN là 62/80/44, P 43,66% và R 58,49%. Gộp theo lượt, có 353 đầu vào riêng biệt sau tiền xử lý.
 - 123 kiểm thử CPU đạt. Đã tải BAO_CAO_10_15.md và sáu tệp bang_bao_cao_*.csv lên results/ trên Drive, đối chiếu SHA-256 khớp 7/7. Giữ nguyên thẻ v2.5 và các kết quả khóa.
 
+#### 26/12/2026 — 10.16 và 10.16b · Demo phương án đề xuất v2.5
+
+- `src/demo.py` và `notebooks/14_demo.ipynb` có phiên bản mặc định "Nhóm đề xuất v2.5" gồm A, B, Donut v2.5 và bỏ phiếu đa số R3. Ảnh có nhãn chỉ đọc lại `preds/C25_test.jsonl` và `exports/v25_test.json`, chấm trên gt_v2, không suy luận lại.
+- 10.16b sửa hình trình bày. Cột "Nhóm đề xuất" hiện ngày và tiền đã chọn, không hiện chuỗi thô của Donut. Thêm bảng giá trị sau chuẩn hóa chấm theo giá trị và cờ cảnh báo tiếng Việt. JSON vẫn giữ chuỗi thô và điểm chấm nguyên văn.
+- Không kiểm SHA-256 của `training.pt` (1,6 GB) khi nạp demo vì suy luận không dùng tệp này. Gradio chỉ nạp mô hình của phiên bản đang chọn, nạp trước khi mở trang, và chỉ cho xem bốn ảnh minh họa.
+- Bốn ảnh minh họa là niqeq, yqlhe, bxoir, cgpoh, được chọn sau khi có kết quả test nên chỉ để minh họa. Không dùng vnlnm vì ảnh có tên và số điện thoại khách hàng.
+- Đã chạy CPU chế độ có nhãn bằng dữ liệu thật, tính lại từ dự đoán đã lưu ra 95/104 cho phương án đề xuất và 91/104 cho Donut v2.5, khớp 10.15. Chế độ ảnh mới chưa chạy trên T4.
+
 ### 13.3. Kết quả val/test (điền khi có)
 | Phương pháp | Tập | CER ↓ | Macro F1 ↑ | EM ↑ | Receipt Acc ↑ | ms/ảnh ↓ |
 |---|---|---|---|---|---|---|

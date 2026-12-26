@@ -22,13 +22,18 @@ if not __package__:
 
 from . import evaluate, normalize_business, preprocess
 from .config import DRIVE_ROOT, FIELDS, LABEL2ID
+from .normalize_v25 import normalize_v25, r3_v25
 from .v22_rules import combine
 
 METHODS = ("A", "B", "C")
 VIEWS = {"legacy": METHODS, "C21": ("C21",), "v2.2": ("v2.2",),
-         "all": (*METHODS, "C21", "v2.2")}
+         "v2.5": ("A", "B", "C25", "v2.5"), "final": (*METHODS, "C25", "v2.5"),
+         "all": (*METHODS, "C21", "v2.2", "C25", "v2.5")}
 TITLES = {"A": "A   PP-OCR", "B": "B   YOLO + VietOCR", "C": "C   Donut v1.0",
-          "C21": "C v2.1", "v2.2": "v2.2 (kết hợp + cờ)"}
+          "C21": "C v2.1", "v2.2": "v2.2 (kết hợp + cờ)",
+          "C25": "Donut cải tiến v2.5", "v2.5": "Nhóm đề xuất"}
+DONUT = ("C", "C21", "C25")
+FUSED = ("v2.2", "v2.5")
 LOCK_DIR = Path(__file__).resolve().parents[1]/"logs"
 COLORS = dict(zip(FIELDS, ("#0065c7", "#047857", "#883dcc", "#c3420b"), strict=True))
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
@@ -158,18 +163,42 @@ def load_c21(root, _lock):
     return predict
 
 
+def load_c25(root, _lock):
+    import torch
+    from .donut_train import predict_fields
+    from .method_c_donut import load_checkpoint
+
+    lock = json.loads((LOCK_DIR/"test_lock_v2.5.json").read_bytes())
+    folder = root/lock["checkpoint"]
+    for name, expected in lock["sha256"].items():
+        with (folder/name).open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+                raise ValueError(f"SHA-256 khác bản khóa v2.5: {name}")
+    model, processor, size, length = load_checkpoint(folder)
+    if list(size) != lock["size"] or length != lock["max_length"]:
+        raise ValueError("Cấu hình suy luận khác bản khóa v2.5.")
+    model.eval().to("cuda")
+
+    def predict(path, generation):
+        return predict_fields(torch, model, processor, path.parent, path.name, size, length,
+                              observe=generation.update)
+    return predict
+
+
 def required(view):
     requested = set(VIEWS[view])
     if "v2.2" in requested:
         requested.update(("A", "B", "C21"))
-    return [m for m in (*METHODS, "C21") if m in requested]
+    if "v2.5" in requested:
+        requested.update(("A", "B", "C25"))
+    return [m for m in (*METHODS, "C21", "C25") if m in requested]
 
 
 def load_models(root, view="legacy"):
     lock = load_lock(root)
     models, errors = {}, {}
     for method in required(view):
-        loader = {"A": load_a, "B": load_b, "C": load_c, "C21": load_c21}[method]
+        loader = {"A": load_a, "B": load_b, "C": load_c, "C21": load_c21, "C25": load_c25}[method]
         try:
             models[method] = loader(root, lock)
         except Exception as exc:
@@ -187,7 +216,7 @@ def load_models(root, view="legacy"):
             torch.cuda.synchronize()
         start = perf_counter()
         error = None
-        if method in ("C", "C21"):
+        if method in DONUT:
             fields, parsed = models[method](path, generation)
             boxes = []
             if not parsed:
@@ -219,14 +248,14 @@ def result(record, truth=None, sequence=None):
     key = record["image_id"]
     if truth is not None:
         details = evaluate.evaluate({key: truth}, {key: record})["detail"]
-    row = normalize_business.normalize(record)
+    row = (normalize_v25 if record["method"] == "C25" else normalize_business.normalize)(record)
     row.update({k: record[k] for k in ("method", "boxes", "latency_ms", "error")})
     if truth is not None:
         row["ground_truth"] = truth["fields"]
         row["scores"] = {d["field"]: {"cer": d["cer"], "match": d["match"]} for d in details}
     if row["error"]:
         row["flags"].append("parse_fail" if row["error"] == "parse_fail" else "error")
-    if row["method"] in ("C", "C21"):
+    if row["method"] in DONUT:
         # Lượt v1.0 chỉ lưu bốn trường, không lưu chuỗi trước khi tách thẻ.
         parts = [sequence] if sequence is not None else row["raw"].values()
         if any(repeat_suspect(text or "") for text in parts):
@@ -234,27 +263,44 @@ def result(record, truth=None, sequence=None):
     return row
 
 
+def label_file(root, view, lock):
+    # Bản v2.5 được báo cáo trên nhãn hiệu chỉnh gt_v2, các bản cũ giữ gt_v1.
+    if {"C25", "v2.5"} & set(VIEWS[view]):
+        locked = json.loads((LOCK_DIR/"test_lock_v2.4.json").read_bytes())
+        return checked(root, locked, "data/gt/gt_test_v2.jsonl"), "gt_v2"
+    return checked(root, lock, lock["gt_path"]), "gt_v1"
+
+
 def load_labeled(root, view="legacy"):
     lock = load_lock(root)
     ids = checked(root, lock, "data/splits/test.txt").read_text(encoding="utf-8-sig").split()
-    gt = evaluate.load_jsonl(checked(root, lock, lock["gt_path"]))
+    path, labels = label_file(root, view, lock)
+    gt = evaluate.load_jsonl(path)
     if list(gt) != ids or any(Path(key).name != key for key in ids):
-        raise ValueError("Danh sách ảnh test không khớp nhãn v1.0.")
+        raise ValueError(f"Danh sách ảnh test không khớp nhãn {labels}.")
+    print("Nhãn dùng để chấm:", labels, flush=True)
     predictions = {}
     for method in VIEWS[view]:
-        if method == "v2.2":
-            done = json.loads((root/"logs/test_v2.2_done.json").read_bytes())
-            path = checked(root, {"sha256": done["files"]}, "exports/v22_test.json")
+        if method in FUSED:
+            if method == "v2.2":
+                done = json.loads((root/"logs/test_v2.2_done.json").read_bytes())
+                path = checked(root, {"sha256": done["files"]}, "exports/v22_test.json")
+            else:
+                if not (root/"logs/test_v2.5_done.json").is_file():
+                    raise ValueError("Chưa có biên bản hoàn tất test v2.5.")
+                path = root/"exports/v25_test.json"
             rows = json.loads(path.read_bytes())
             pred = {r["image_id"]: r for r in rows}
             if len(rows) != len(pred):
-                raise ValueError("Trùng mã ảnh trong bản xuất v2.2.")
+                raise ValueError(f"Trùng mã ảnh trong bản xuất {method}.")
             evaluate.paired_images(gt, pred)
             predictions[method] = pred
             continue
         path = root/f"preds/{method}_test.jsonl"
         if method == "C21":
             checked(root, json.loads((LOCK_DIR/"test_lock_v2.2.json").read_bytes()), "preds/C21_test.jsonl")
+        if method == "C25" and not (root/"logs/test_v2.5_done.json").is_file():
+            raise ValueError("Chưa có biên bản hoàn tất test v2.5.")
         pred = evaluate.load_jsonl(path)
         evaluate.validate_method(pred, method)
         evaluate.paired_images(gt, pred)
@@ -269,7 +315,7 @@ def labeled(root, key, dataset, view=None):
     photo = read_photo(root / "data/images_pre" / key)
     rows = {}
     for m in (VIEWS[view] if view else predictions):
-        if m == "v2.2":
+        if m in FUSED:
             saved = predictions[m][key]
             raw = dict(image_id=key, fields=saved["raw"], error=None, boxes=[], method=m, latency_ms=None)
             rows[m] = {**result(raw, gt[key]), **saved}
@@ -306,6 +352,13 @@ def process(path, predict, policy, view="legacy"):
             record = dict(image_id=path.name, method=method, fields=fields, boxes=boxes, latency_ms=ms, error=error)
             records[method] = record
             rows[method] = result(record, sequence=generation.get("raw_sequence"))
+        if "v2.5" in VIEWS[view]:
+            from .build_gt_moi import VN
+            row = r3_v25(records["A"], records["B"], records["C25"], datetime.now(VN).date())
+            errors = [f"{m}: {records[m]['error']}" for m in ("C25", "A", "B") if records[m]["error"]]
+            if errors:
+                row["flags"].append("error")
+            rows["v2.5"] = dict(row, method="v2.5", boxes=[], error=", ".join(errors) or None, latency_ms=None)
         if "v2.2" in VIEWS[view]:
             from .build_gt_moi import VN
             locked = json.loads((LOCK_DIR/"test_lock_v2.2.json").read_bytes())
